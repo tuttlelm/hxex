@@ -1269,7 +1269,6 @@ def _check_scan_files(project, index_rows: list | None = None) -> list[str]:
     from .io.entries import SCAN_REQUIRED
     from .io.mzml import (
         MzmlFile,
-        _has_fragments,
         instrument_record,
         profile_record,
         records_noise,
@@ -1296,7 +1295,6 @@ def _check_scan_files(project, index_rows: list | None = None) -> list[str]:
     _say(f"{'targets':14s} {len(targets)} from {inp.peptides}")
     profiles = []
     cut = {"files": [], "no_noise": []}  # what scan_cut would do, as the read decides it
-    fragments = _has_fragments(targets)
     for run in inp.runs:
         path = Path(run.path)
         path = path if path.is_absolute() else inp.data_root / path
@@ -1315,8 +1313,8 @@ def _check_scan_files(project, index_rows: list | None = None) -> list[str]:
             counts = [len(target_scans(table, run, t, inp.scans)) for t in mine]
             instrument = instrument_record(f)
             profiles.append(profile_record(f))
-            if fragments and (inp.scans.scan_cut is True or (
-                    inp.scans.scan_cut == "auto" and (profiles[-1] or {}).get("reduced"))):
+            if inp.scans.scan_cut is True or (
+                    inp.scans.scan_cut == "auto" and (profiles[-1] or {}).get("reduced")):
                 cut["files" if inp.scans.scan_cut is True or records_noise(f)
                     else "no_noise"].append(path.name)
             if index_rows is not None and _has_rules(project):
@@ -1347,8 +1345,7 @@ def _check_scan_files(project, index_rows: list | None = None) -> list[str]:
                             "from every run when its sample is empty)")
         elif len(none) == len(mine):
             problems.append(f"run {path.name}: no target has scans")
-    if text := reduced_profile_text(profiles, cut=cut, setting=inp.scans.scan_cut,
-                                    fragments=fragments):
+    if text := reduced_profile_text(profiles, cut=cut, setting=inp.scans.scan_cut):
         _say(f"{'profile':14s} warning: {text}")
     return problems
 
@@ -2316,15 +2313,13 @@ def _reduced_profile_info(source) -> str | None:
     """``hxex info``'s line on the reduced profile scans of the files read (a read record,
     ``spectra_source``; none recorded: results read before the check existed, or formats without
     scans) and what the read did about them."""
-    from .io.mzml import MzmlConfig, MzmlTarget, _has_fragments, reduced_profile_text
+    from .io.mzml import MzmlConfig, reduced_profile_text
 
     records = (source or {}).get("profile")
     if not records:
         return None
     setting = MzmlConfig.from_dict(source.get("config") or {}).scan_cut
-    fragments = _has_fragments([MzmlTarget.from_dict(t) for t in source.get("targets", ())])
-    return reduced_profile_text(records, cut=source.get("scan_cut"), setting=setting,
-                                fragments=fragments)
+    return reduced_profile_text(records, cut=source.get("scan_cut"), setting=setting)
 
 
 def _project_review_rows(project, path: Path) -> list[tuple[str, str]]:

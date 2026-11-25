@@ -465,8 +465,9 @@ you set one, else the run's, which a rerun keeps); when the fit's own criterion 
 another K for the new window, its title says so. For ion-mobility files the drift panel
 shows the drift profile of the scans the new window sums. **Fits at each K** draws the new
 window's spectrum at every K it was fitted at (K = 2 is not fitted for a spectrum with at most
-one deuteron, nor through the per-scan cut). A fragment ion of a file the run fitted through
-the instrument's per-scan cut is previewed through the cut as well. This is a preview: it
+one deuteron, nor through the per-scan cut). A spectrum of a file the run fitted through
+the instrument's per-scan cut (a peptide or a fragment ion) is previewed through the cut as
+well. This is a preview: it
 uses the run's settings and noise
 curve, but not its bootstrap, population test, or controls, and nothing in the results
 changes. Now and then the run's own fit, which tries more starting points, settles on another

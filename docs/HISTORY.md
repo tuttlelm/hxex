@@ -12439,3 +12439,66 @@ CSVs or mzML if wanted.
     and the sixth check is raised as designed (5.5 / 7.0 % of the undeuterated / fully
     deuterated control sets at two: the digest's identity problem, PLAN 34), named in `hxex
     info`, the Run tab and the analyse warning.
+452. **MS1 peptides fitted through the instrument's per-scan cut at K = 1** (2026-11-25;
+    PLAN Next steps 24, "MS1 peptides: design draft", step 1; the measured arm of item 449's
+    second prototype, "split + cut, K = 1 only"). On a reduced-profile scan file that records
+    its scans' noise (`[input.scans] scan_cut = "auto"`, item 314's rule), every target read
+    from it now gets its scans' record, MS1 peptides included: a peptide's channel is itself
+    (each charge state its own target and trace, `_channels`), its scans weighed by the trace
+    of its own predicted peaks (the one-member case of the ladder trace), the noise at five
+    m/z across its window as before; `records_noise` looks at scans of any MS level (an
+    MS1-only file read as "no noise" before); the read record's `scan_cut.files` entry covers
+    every spectrum of the file (fragment ions alone before: such a record makes a run fit the
+    file's spectra again once, as the reuse rule compares the records). The K = 1 only rule of
+    item 308 stays for every spectrum with a record (`fit/models.py`), so the fit result now
+    says which rows were fitted through the cut (`FitResult.cut`, bundle `fit.parquet` column
+    `cut`, false in older bundles): a review K above 1 for such a spectrum is ignored
+    (`ReviewTable.effective_K` and `unfitted`, `pipeline._unfitted_choices`: it never counts as
+    waiting for a run, which item 328's refusal would otherwise have named `hxex run` for ever);
+    the review table read warns, naming the cut, and keeps the row's status and note; the
+    window's review panel offers K = 1 alone for such spectra, its item and the box's tooltip
+    saying why. The elution editor's preview makes the record where the reader would (an MS1
+    target its own channel). Texts: the reduced-profile warning now ends "hxex fits the
+    spectra of N of the M reduced files through this cut at K = 1 ([input.scans] scan_cut)"
+    and "... record no noise, so the spectra of those files are fitted without allowing for
+    it" (fragments no longer named apart; the "peptide (MS1) spectra are fitted without
+    allowing for it" clause gone); `[input.scans] scan_cut` and `[run.quality]
+    min_signal_to_noise` described for every spectrum; the "acts on fragment ions only" warning
+    of `scan_cut = true` without fragments dropped; `hxex check`'s cut lines no longer need
+    fragments; the guide's section renamed "Fitting through the cut" (peptides added, the
+    digest's numbers); BUNDLE.md documents `scan_cut`, the scans' record columns of
+    `spectra.parquet` and `measurements.parquet`, and `fit.parquet` `cut`; `flags.md` and
+    `settings.md` regenerated. `below_noise` now fires on any spectrum with a record, at the
+    one level `[run.quality] min_signal_to_noise` 4 for peptides and fragments alike (measured
+    below); fragments are left out of the fragment analysis by its default list as before,
+    peptides are flagged only.
+    Build check (private: analysis_examples/ms1_cut, README; a scratch copy of the code, the
+    projects of the PLAN 43 check). The Orbitrap digest (45 reduced MS1 files, 24,803 spectra,
+    1,047 s on the GPU, `spectra.parquet` 622 -> 807 MB) reproduces the arm within run-to-run
+    variation (the PLAN 43 bundle / the scratch arm / built): labelled replicate sd median and
+    q90 0.117 / 0.607 -> 0.096 / 0.376 -> 0.096 / 0.371 D, undeuterated centroid q90 1.73 ->
+    0.288 -> 0.275, K = 1 fits missing the tallest reachable peak 1,094 -> 1,082 -> 1,087,
+    replicate calibration 1.10 -> 1.19 -> 1.16 (the errors about 16 % small: the `model_error`
+    question follows), `below_noise` 697 both. The brightest spectra keep their values: K = 1
+    means of undeuterated controls with tops above 3e7 move by a median 0.000 D (q90 0.021,
+    none by more than 0.1), 1e7 to 3e7 by 0.005 (q90 0.07); below 1e7 by 0.01-0.08 D, the cut
+    heavy side. The brightness flag's level for peptides, by `signal_to_noise` band (labelled
+    K = 1 replicate deviation, median / q90, before -> after; undeuterated |centroid|): 0-1 x
+    1.41 / 8.3 -> 1.20 / 9.1 D; 1-2 x 0.91 / 8.2 -> 1.16 / 7.3; 2-4 x 0.87 / 5.2 -> 0.66 / 4.4
+    (undeuterated 4.2 D either way); 4-8 x 0.33 / 1.70 -> 0.23 / 1.16 (undeuterated 1.9 -> 0.7);
+    8-16 x 0.17 / 0.75 -> 0.13 / 0.46 (undeuterated q90 3.4 -> 0.46); 16-32 x 0.12 / 0.58 ->
+    0.09 / 0.36; above 32 x 0.06 / 0.30 -> 0.06 / 0.25. Below 4 x neither reading recovers the
+    value, from 4 x the cut-aware one does: the fragments' 4 x holds for peptides, one setting
+    (697 spectra, 2.8 %, all below 4 x). Files without a cut are untouched: the intact-peptide
+    benchmark mzML (27,693 spectra), the pooled raw project (17,129) and the tutorial (3,874)
+    are bit-identical to main's bundles (picked bins, every K's means, the selected K, the
+    noise curve). The private targeted dataset's 306 MS1 parents (17 reduced files, 302 of them
+    above 32 x the noise) now read through the cut: the 252 the previous run fitted at K = 1
+    keep their value (K = 1 mean q90 0.024 D, at most 0.09); the 54 it selected at K = 2 (the
+    4 s to 300 s vials, whose unprotected population a single binomial cannot fit) are K = 1
+    only now, their K = 1 compromise 0.76 D higher in the median (up to 2.7 D), the set test
+    holds them out (set_test_K 0; 121 sets at one and 21 at two before, no tier figure), the
+    cost the design accepted until step 2. Closure medians per cut pair move at most 0.008 D,
+    `precursor_off` 177 -> 178 (bright parents, as expected), `poor_fit` on the parents 14 ->
+    8. The review table's 5 chosen K on MS1 parents are warned and ignored ("5 with a chosen
+    K, 2 with a note only"). Record: hxex_private/analysis_examples/ms1_cut (README).

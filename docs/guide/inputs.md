@@ -1224,9 +1224,9 @@ the fits read the missing heavy side as a second population more often.
 *hxex* notices reduced profile scans when it reads the files: about half their points are
 exactly 0. `hxex check` and `hxex run` warn once for the dataset, and `hxex info` repeats it.
 For Thermo raw files the warning also gives the weakest peaks kept, as a multiple of the noise
-the files record. The warning ends with what *hxex* does about it: fragment ions are fitted
-through the cut when the files record their scans' noise (next section); peptides read in MS1
-scans are fitted without allowing for it. To reduce the lost signal when you acquire the data,
+the files record. The warning ends with what *hxex* does about it: the spectra of a file are fitted
+through the cut when the file records its scans' noise (next section). To reduce the lost
+signal when you acquire the data,
 more ions per scan (a higher AGC target or a longer maximum injection time) lifts weak peaks
 above the threshold; whether an instrument can store full profile scans is a question for
 its maker. Only Orbitrap data are checked: Thermo raw files' Orbitrap scans, and mzML files
@@ -1234,33 +1234,44 @@ that name an Orbitrap (or another Fourier-transform) analyser. Other instruments
 too, such as a Q-TOF's empty channels where no ion arrived, but those are not this threshold. An
 mzML file records no noise, so its warning gives no multiple.
 
-#### Fitting fragment ions through the cut
+#### Fitting through the cut
 
-For fragment ions, *hxex* allows for the lost signal. When a file's profile scans are reduced
-and the file records each scan's noise, *hxex* keeps, for every fragment spectrum, the noise each of its scans recorded and how much of
-the signal each scan holds (from the elution of the fragment's whole ladder, as
-`find_fragment_peak` measures it). The fit then compares the data with what the instrument would
-have kept of the fitted envelope: each predicted peak is split over the scans, every scan loses
-its weak peaks as the instrument does (half of a peak's signal is lost at about twice the noise,
-almost none above 15 times the noise), and the scans are added up again. A dim envelope's
-missing heavy side is then expected, not read as a lower deuteration.
+*hxex* allows for the lost signal. When a file's profile scans are reduced and the file
+records each scan's noise, *hxex* keeps, for every spectrum read from it (peptides read in MS1
+scans and fragment ions alike), the noise each of its scans recorded and how much of the
+signal each scan holds (for a peptide, from the elution of its own isotope peaks; for a
+fragment, from the elution of its whole ladder, as `find_fragment_peak` measures it). The fit
+then compares the data with what the instrument would have kept of the fitted envelope: each
+predicted peak is split over the scans, every scan loses its weak peaks as the instrument does
+(half of a peak's signal is lost at about twice the noise, almost none above 15 times the
+noise), and the scans are added up again. A dim envelope's missing heavy side is then
+expected, not read as a lower deuteration.
 
 On one targeted Orbitrap dataset, this halved the amount by which a c ion and the matching z
 ion fell short of their parent's deuteration (the closure): a median of 0.31 deuterons short
 became 0.13, and 1.0 to 1.2 short in moderately dim pairs became 0.4. The brightest pairs, which
-the cut hardly touches, moved from 0.14 to 0.07 short.
+the cut hardly touches, moved from 0.14 to 0.07 short. On an Orbitrap peptide digest (MS1
+scans; 25,000 spectra), reading the peptides through the cut put the undeuterated controls'
+centroids back on their envelopes (the worst tenth from 1.7 deuterons off to 0.3) and
+narrowed the spread between labelled replicates (the worst tenth from 0.61 to 0.37 deuterons),
+while the brightest spectra, where nothing is cut, kept their values.
 
 Things to know:
 
-- Only fragment ions are fitted this way, and only with one population (K = 1): a fit through
-  the cut cannot be compared fairly with a two-population fit that ignores it. Peptides read
-  in MS1 scans are fitted as before.
+- Every spectrum of such a file is fitted with one population (K = 1): a fit through the
+  cut cannot be compared fairly with a two-population fit that ignores it. So these spectra
+  get no population test of their own, a set of them alone is not tested (`set_test_K` 0 in
+  the analysis tables, the residue tiers untested), and a review K above 1 for one of them is
+  ignored with a warning (the window's review panel offers K = 1 alone there, and says why).
+  Spectra of the same project read from other files (full profile, or no recorded noise) keep
+  their choice of K. A later step may lift this once the population test's null can be drawn
+  through the cut.
 - It needs the noise each scan recorded. Thermo raw files have it (`format = "thermo"`). An
   mzML file has it only when it was converted with ThermoRawFileParser's `-N` option, which
   writes each scan's noise. A reduced file without it is read as before, and the warning names
   how many such files there are: convert them again with `-N`, or read the raw files.
 - The setting is `[input.scans] scan_cut`. `"auto"` (the default) does the above for the files
-  whose scans are reduced and record their noise. `true` fits every file's fragments through
+  whose scans are reduced and record their noise. `true` fits every file's spectra through
   the cut and stops at a file that records no noise. `false` never does:
 
   ```toml
@@ -1268,22 +1279,27 @@ Things to know:
   scan_cut = false
   ```
 
-- The fitted curve drawn over a fragment spectrum is the expected reading, so it follows the
+- The fitted curve drawn over such a spectrum is the expected reading, so it follows the
   data down where weak peaks were lost.
-- The results take more room (the noise of every scan at every peak): on the dataset above,
-  about twice as much.
+- The results take more room (the noise of every scan at every peak): on the targeted dataset
+  above, about twice as much; on the peptide digest, a third more.
 - How much of a peak the instrument keeps was measured on one Orbitrap's undeuterated fragment
   ions. Below about 4 times the noise at the elution's top, no fit recovers the deuteration.
-- Fragment spectra whose tallest peak, in the scan where it is largest, is below 4 times the
+- Spectra whose tallest peak, in the scan where it is largest, is below 4 times the
   noise that scan recorded are flagged `below_noise`, and `spectra.csv` gives that size as
   `signal_to_noise` (`[run.quality] min_signal_to_noise`, 4 by default). So many of such a
   spectrum's peaks were deleted scan by scan that even the fit through the cut cannot recover
-  its deuteration. On the dataset above, 38 % of the labelled and fully deuterated fragment
-  spectra were below 4 times the noise (23 % below the noise itself). Between 1 and 4 times,
-  a c ion and its z ion still fell 0.37 deuterons short of their parent, against 0.11 between
-  4 and 16 times; the two readings of one fragment (with and without the extra activation step)
-  scattered by 0.50 deuterons, against 0.29. The flag only marks them; nothing is left out. To
-  mark only the nearly empty spectra, set `min_signal_to_noise = 1`.
+  its deuteration. On the targeted dataset above, 38 % of the labelled and fully deuterated
+  fragment spectra were below 4 times the noise (23 % below the noise itself). Between 1 and
+  4 times, a c ion and its z ion still fell 0.37 deuterons short of their parent, against 0.11
+  between 4 and 16 times; the two readings of one fragment (with and without the extra
+  activation step) scattered by 0.50 deuterons, against 0.29. On the peptide digest, 3 % of the
+  spectra are below 4 times the noise; there the labelled replicates disagree by 0.7 to 1.2
+  deuterons and the undeuterated controls read 4 to 8 deuterons, against 0.2 and 0.7 just
+  above the level. A flagged fragment spectrum is
+  left out of the fragment analysis by default (`[analysis.fragments] leave_out_flags`); a
+  flagged peptide spectrum is only marked, nothing is left out. To mark only the nearly empty
+  spectra, set `min_signal_to_noise = 1`.
 
 ### What `hxex check` shows for scan formats
 

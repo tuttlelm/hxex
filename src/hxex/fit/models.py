@@ -252,7 +252,7 @@ def fit_models(
         role=data.role,
         k_values=k_values, fits=fits, selected_K=selected, score=score, obs_scale=scale,
         sample_size=sizes, n_max=data.n_max, noise_kind=np.array(prep.noise_kind, dtype=str),
-        noise_estimate=estimate, noise_curve=curve,
+        noise_estimate=estimate, noise_curve=curve, cut=data.cut.copy(),
     )
 
 

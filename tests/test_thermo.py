@@ -300,10 +300,11 @@ def test_reduced_profile_scans_are_noticed(tmp_path, monkeypatch, caplog):
 
 
 def test_scan_cut_auto_acts_on_reduced_files_that_record_noise(tmp_path, monkeypatch, caplog):
-    """[input.scans] scan_cut = "auto" (the default): fragment spectra of a reduced profile file
-    that records its scans' noise carry the scans' record; a reduced mzML file without noise is
-    read without it and named in the warning; full profile files and scan_cut = false record
-    nothing; the read record lists the files cut; hxex info says what was done."""
+    """[input.scans] scan_cut = "auto" (the default): every spectrum of a reduced profile file
+    that records its scans' noise carries the scans' record (the parent's MS1 spectrum too,
+    since PLAN Next steps 24's MS1 step); a reduced mzML file without noise is read without it
+    and named in the warning; full profile files and scan_cut = false record nothing; the read
+    record lists the files cut; hxex info says what was done."""
     import dataclasses
 
     from hxex.cli import _reduced_profile_info
@@ -334,13 +335,11 @@ def test_scan_cut_auto_acts_on_reduced_files_that_record_noise(tmp_path, monkeyp
         _reduced(scans)))
     with caplog.at_level("WARNING", logger="hxex.io.mzml"):
         read = read_thermo(runs, targets, project="p", config=config, thermo_dir="dlls")
-    is_frag = np.array(["ion_type" in m for m in read.modification])
-    assert all(r is not None for r in read.scans[is_frag])
-    assert all(r is None for r in read.scans[~is_frag])
+    assert all(r is not None for r in read.scans)  # fragments and the MS1 parent alike
     assert read.source["scan_cut"] == {"files": ["run.raw"], "no_noise": []}
     text = next(r.getMessage() for r in caplog.records if "reduced profile" in r.getMessage())
-    assert "fits the fragment spectra of the reduced file through this cut" in text
-    assert "fragment spectra without allowing" not in text
+    assert "hxex fits the spectra of the reduced file through this cut at K = 1" in text
+    assert "without allowing" not in text and "fragment" not in text.split(";")[-1]
     assert "through this cut" in _reduced_profile_info(read.source)
     off = read_thermo(runs, targets, project="p", thermo_dir="dlls",
                       config=MzmlConfig(find_fragment_peak=True, scan_cut=False))
@@ -360,9 +359,56 @@ def test_scan_cut_auto_acts_on_reduced_files_that_record_noise(tmp_path, monkeyp
     assert all(r is None for r in plain.scans)
     assert plain.source["scan_cut"] == {"files": [], "no_noise": ["ot.mzML"]}
     text = next(r.getMessage() for r in caplog.records if "reduced profile" in r.getMessage())
-    assert ("the reduced file records no noise, so the fragment spectra of those files are "
-            "fitted without allowing for it") in text
+    assert ("the reduced file records no noise, so the spectra of those files are fitted "
+            "without allowing for it") in text
     assert "ThermoRawFileParser's -N" in text
+
+
+def test_a_reduced_ms1_file_is_read_through_the_cut(tmp_path, monkeypatch, caplog):
+    """A project without fragment ions (MS1 peptides alone) read from a reduced profile file
+    that records its scans' noise: the noise is found in the MS1 scans (records_noise looked at
+    MSn scans only before 2026-11-25), every spectrum carries the scans' record (its scans
+    weighed by the elution of its own predicted peaks, which here peaks in the middle of the
+    window), the warning names the fit through the cut, and hxex check agrees; the read record
+    covers every spectrum of the file."""
+    from hxex.cli import _reduced_profile_info
+    from hxex.io.mzml import MzmlConfig, records_noise
+    from test_mzml import _with_rt
+
+    scans = [{**s, "time": s["time"] / 60} for s in time_course(n=9)]  # minutes, as raw files
+    for k, s in enumerate(scans):  # an elution: the middle scans the brightest
+        s["intensity"] = np.asarray(s["intensity"], float) * np.exp(-0.5 * ((k - 4) / 2) ** 2)
+    raw = tmp_path / "ms1.raw"
+    raw.write_bytes(b"not really a raw file")
+
+    class Noise500(NoiseReader):
+        noise_level = 500.0
+
+    monkeypatch.setattr(thermo, "_open_reader", lambda path, thermo_dir: Noise500(
+        _reduced(scans)))
+    with thermo.ThermoFile(raw, thermo_dir="dlls") as f:
+        assert records_noise(f)
+    target = MzmlTarget(_with_rt(ENTRY, 2.5 / 60), rt_window=(0.0, 5.0))
+    runs = [MzmlRun(path=str(raw), sample="S", time=60.0)]
+    with caplog.at_level("WARNING", logger="hxex.io.mzml"):
+        read = read_thermo(runs, [target], project="p", config=MzmlConfig(), thermo_dir="dlls")
+    assert len(read) == 1 and read.scans[0] is not None
+    rec = read.scans[0]
+    assert rec.weights.sum() == pytest.approx(1.0) and len(rec.weights) == 9
+    assert np.argmax(rec.weights) == 4 and rec.weights[4] > 3 * rec.weights[0]
+    np.testing.assert_allclose(rec.noise, 500.0)
+    assert read.source["scan_cut"] == {"files": ["ms1.raw"], "no_noise": []}
+    text = next(r.getMessage() for r in caplog.records if "reduced profile" in r.getMessage())
+    assert "hxex fits the spectra of the reduced file through this cut at K = 1" in text
+    assert "through this cut" in _reduced_profile_info(read.source)
+    # picked: the record is cut down to the bins, and the fit's rows say so
+    from hxex.fit import FitConfig, Measurements, fit_models
+    from hxex.picking import pick_spectra
+
+    binned = pick_spectra(read)
+    assert binned.scan_cut[0] is not None
+    fit = fit_models(Measurements.from_binned(binned), FitConfig(k_min=1, k_max=2, n_restarts=1))
+    assert fit.cut.tolist() == [True] and fit.selected_K[0] == 1 and not fit.fitted(2)[0]
 
 
 def test_scan_cut_on_a_run_without_a_fixed_time_read_in_windows(tmp_path, monkeypatch):
@@ -590,9 +636,10 @@ def test_scan_cut_records_each_fragment_scans_noise_and_share(tmp_path, monkeypa
     """[input.scans] scan_cut (PLAN Next steps 24): every fragment spectrum carries its scans'
     shares of the signal (from the channel's whole ladder: they follow the elution and sum to
     1; scans without signal left out) and the noise each scan recorded across its window; the
-    parent's MS1 spectrum carries none, nor does a read without the setting; the record goes
-    through a spectra file and is cut down to the bins when picked. mzML files, which record no
-    noise unless converted with -N, are refused; converted with -N they give the same record."""
+    parent's MS1 spectrum carries its own (its scans weighed by its own peaks' trace); a read
+    without the setting records nothing; the record goes through a spectra file and is cut down
+    to the bins when picked. mzML files, which record no noise unless converted with -N, are
+    refused; converted with -N they give the same record."""
     import dataclasses
 
     from hxex.fragments import fragment_targets
@@ -622,8 +669,8 @@ def test_scan_cut_records_each_fragment_scans_noise_and_share(tmp_path, monkeypa
     config = MzmlConfig(find_fragment_peak=True, scan_cut=True)
     read = read_thermo(runs, targets, project="p", config=config, thermo_dir="dlls")
     is_frag = np.array(["ion_type" in m for m in read.modification])
-    assert is_frag.sum() == 3 and all(r is None for r in read.scans[~is_frag])
-    for i in np.flatnonzero(is_frag):
+    assert is_frag.sum() == 3 and all(r is not None for r in read.scans)
+    for i in range(len(read)):
         rec = read.scans[i]
         assert rec.weights.sum() == pytest.approx(1.0) and np.all(rec.weights > 0)
         assert rec.noise.shape == (len(rec.weights), len(rec.noise_mz)) == (len(rec.weights), 5)
@@ -644,9 +691,8 @@ def test_scan_cut_records_each_fragment_scans_noise_and_share(tmp_path, monkeypa
     binned = pick_spectra(read)
     for i in range(len(binned)):
         cut = binned.scan_cut[i]
-        assert (cut is None) == (not is_frag[i])
-        if cut is not None:
-            assert cut.noise.shape == (len(binned.spectrum(i)[0]), len(cut.weights))
+        assert cut is not None
+        assert cut.noise.shape == (len(binned.spectrum(i)[0]), len(cut.weights))
     # without the setting nothing is recorded
     plain = read_thermo(runs, targets, project="p", thermo_dir="dlls",
                         config=MzmlConfig(find_fragment_peak=True))

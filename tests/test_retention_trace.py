@@ -412,7 +412,8 @@ def test_a_fragment_of_a_file_fitted_through_the_cut_keeps_the_scans_record(tmp_
     """A fragment ion of a reduced-profile file that records its scans' noise is fitted
     through the instrument's per-scan cut ([input.scans] scan_cut "auto"); summed again over a
     window it carries the same scans' record as the run gave it, so the preview is fitted as
-    the run was (audit of 2026-11-15, F-3). The parent (MS1) carries none."""
+    the run was (audit of 2026-11-15, F-3). The parent (MS1) carries its own record since
+    2026-11-25 (PLAN Next steps 24), reproduced the same way."""
     from hxex.fragments import fragment_targets
     from hxex.io.mzml import MzmlConfig
     from test_mzml import _array, fragment_lc_run
@@ -439,9 +440,6 @@ def test_a_fragment_of_a_file_fitted_through_the_cut_keeps_the_scans_record(tmp_
         same = reader.spectrum(sid, data_id, (spectra.rt_start[i], spectra.rt_end[i]))
         assert same.spectrum_id == sid
         record = spectra.scans[i]
-        if i == parent:
-            assert record is None and same.scans is None
-            continue
         assert record is not None and same.scans is not None
         np.testing.assert_allclose(same.scans.weights, record.weights)
         np.testing.assert_allclose(same.scans.noise_mz, record.noise_mz)
@@ -454,5 +452,6 @@ def test_a_fragment_of_a_file_fitted_through_the_cut_keeps_the_scans_record(tmp_
     off = read_mzml([MzmlRun(path=str(path), sample="S", time=60.0)], targets, project="p",
                     config=MzmlConfig(find_fragment_peak=True, scan_cut=False))
     reader = TraceReader(off.source)
-    assert reader.spectrum(off.spectrum_id[frag], int(off.data_id[frag]),
-                           (off.rt_start[frag], off.rt_end[frag])).scans is None
+    for i in (frag, parent):
+        assert reader.spectrum(off.spectrum_id[i], int(off.data_id[i]),
+                               (off.rt_start[i], off.rt_end[i])).scans is None

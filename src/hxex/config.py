@@ -921,9 +921,6 @@ def _read_settings(data: Mapping, base: Path, stored: bool = False) -> InputSett
         scans = MzmlConfig.from_dict(_merge(MzmlConfig().to_dict(), scans, "input.scans"))
     except (TypeError, ValueError) as exc:
         raise ProjectError(f"[input.scans]: {exc}") from exc
-    if scans.scan_cut is True and not fragments:
-        log.warning("[input.scans] scan_cut acts on fragment ions only, and this project reads "
-                    "none ([[input.fragments]])")
     return InputSettings(
         format=fmt, peptides=_path(base, data.get("peptides"), "input.peptides"),
         runs=tuple(parsed_runs), parents=parents, target=target, fragments=fragments,
@@ -1911,10 +1908,11 @@ _COMMENTS: dict[str, str] = {
     "input.scans.fragment_peak_width": "with find_fragment_peak: the window is the apex +- this "
                                        "many peak widths at half maximum (wider than peak_width:"
                                        " beside the peak, reduced profile scans add no noise)",
-    "input.scans.scan_cut": "fragments: record each scan's noise and share of the signal and fit "
-                            "through the instrument's per-scan cut (K = 1 only; needs Thermo "
-                            "raw, or mzML converted with -N); \"auto\": for the files whose "
-                            "profile scans are reduced and record their noise",
+    "input.scans.scan_cut": "record each scan's noise and share of the signal and fit every "
+                            "spectrum of the file (peptides and fragment ions) through the "
+                            "instrument's per-scan cut (K = 1 only; needs Thermo raw, or mzML "
+                            "converted with -N); \"auto\": for the files whose profile scans "
+                            "are reduced and record their noise",
     "input.scans.peak_search": "s either side of a peptide's rt (moved by the run's own offset "
                                "from the table's times) that its peak is looked for in",
     "input.scans.peak_smoothing": "s: the chromatogram's running mean (false: half the run's "
@@ -2171,10 +2169,10 @@ _COMMENTS: dict[str, str] = {
     "run.quality.min_purity": "low_purity: a spectrum whose purity (the share of the profile "
                               "near its peaks that the peptide accounts for) is below this "
                               "(false: off)",
-    "run.quality.min_signal_to_noise": "below_noise: a fragment spectrum fitted through the "
-                                       "per-scan cut whose tallest peak, in its largest scan, is "
-                                       "below this times that scan's recorded noise: too dim for "
-                                       "the fit to recover its deuteration (false: off)",
+    "run.quality.min_signal_to_noise": "below_noise: a spectrum fitted through the per-scan "
+                                       "cut whose tallest peak, in its largest scan, is below "
+                                       "this times that scan's recorded noise: too dim for the "
+                                       "fit to recover its deuteration (false: off)",
     "run.quality.tails_low_ratio": "tails_low: an undeuterated control whose tail peaks (1-10 % "
                                    "of the top) read below this times natural abundance "
                                    "(false: off)",

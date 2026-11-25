@@ -250,13 +250,15 @@ _add("overlapping_ion", "quality", "spectrum", SPECTRA_FLAGS,
      "Prefer another ion type or charge for the same residues.",
      "experiments.md#fragments")
 _add("below_noise", "quality", "spectrum", SPECTRA_FLAGS,
-     "A fragment spectrum fitted through the per-scan cut whose tallest peak is below "
-     "{run.quality.min_signal_to_noise} times its scan's recorded noise.",
-     FRAGMENT_LEFT_OUT,
+     "A spectrum fitted through the per-scan cut (a fragment ion, or a peptide of a reduced "
+     "file) whose tallest peak is below {run.quality.min_signal_to_noise} times its scan's "
+     "recorded noise.",
+     "A fragment ion: " + FRAGMENT_LEFT_OUT.replace("Flag only elsewhere.",
+                                                   "A peptide (MS1) spectrum is flagged only."),
      "So many of its peaks were deleted scan by scan that even the fit through the cut cannot "
      "recover its deuteration. `signal_to_noise` in `spectra.csv` gives the size.",
      "Do not rely on its value.",
-     "inputs.md#fitting-fragment-ions-through-the-cut")
+     "inputs.md#fitting-through-the-cut")
 _add("poor_envelope", "quality", "series, on each of its spectra", SPECTRA_FLAGS,
      "The fragment's ion-type envelope could not be measured well.",
      FRAGMENT_LEFT_OUT,

@@ -1133,17 +1133,20 @@ class MzmlConfig:
       (1.0): in reduced profile data the scans beside the peak add no noise, and on a targeted
       dataset half widths (0.5) kept a median 77 % of a fragment's signal, whole ones 97 %, with
       the uptake rising more cleanly (PLAN Next steps 25).
-    - ``scan_cut``: record, for every fragment spectrum, the noise each of its scans recorded
-      and each scan's share of the signal (from its channel's whole ladder, as
-      ``find_fragment_peak``), so that the fit passes its prediction through the instrument's
-      per-scan cut (reduced profile scans: the weak peaks of each scan deleted; PLAN Next steps
-      24). Such spectra are fitted at K = 1 only. Needs the noise the scans recorded: Thermo raw
-      files, or mzML files converted from them with ThermoRawFileParser's ``-N``. ``'auto'``
-      (the default) does so for the files whose profile scans are reduced
-      (:func:`profile_record`) and that record their scans' noise (a reduced file without it is
-      named in the warning, its fragments fitted without allowing for the cut); ``True`` for
-      every file, refusing one that records no noise; ``False`` never. A record written before
-      the setting reads as ``False``.
+    - ``scan_cut``: record, for every spectrum of a file (MS1 peptides and fragment ions
+      alike), the noise each of its scans recorded and each scan's share of the signal (a
+      fragment's from its channel's whole ladder, as ``find_fragment_peak``; an MS1 peptide's
+      from the trace of its own predicted peaks), so that the fit passes its prediction
+      through the instrument's per-scan cut (reduced profile scans: the weak peaks of each scan
+      deleted; PLAN Next steps 24). Such spectra are fitted at K = 1 only. Needs the noise the
+      scans recorded: Thermo raw files, or mzML files converted from them with
+      ThermoRawFileParser's ``-N``. ``'auto'`` (the default) does so for the files whose
+      profile scans are reduced (:func:`profile_record`) and that record their scans' noise (a
+      reduced file without it is named in the warning, its spectra fitted without allowing for
+      the cut); ``True`` for every file, refusing one that records no noise; ``False`` never. A
+      record written before the setting reads as ``False``; one written before 2026-11-25
+      recorded fragment spectra alone (the file's ``scan_cut`` entry then covers all its
+      spectra, which a run fits again).
     - ``peak_search`` (s): how far either side of ``rt`` (moved by the run's own offset, at
       most this far) the peak is looked for; a find_peak target's drift range is measured over
       half of it.
@@ -1246,7 +1249,7 @@ class MzmlConfig:
         values["windows"] = tuple(tuple(w) for w in values.get("windows", ()))
         values.setdefault("drift_gate", False)  # recorded before it: every drift time summed
         values.setdefault("mz_calibration", False)  # recorded before it: m/z as the files gave it
-        values.setdefault("scan_cut", False)  # recorded before it: no fragment fitted through a cut
+        values.setdefault("scan_cut", False)  # recorded before it: nothing fitted through a cut
         return cls(**values)
 
 
@@ -1541,7 +1544,7 @@ SCAN_READERS = ("mzml", "thermo")
 class _GroupRead:
     """What one file gives for its runs (:func:`_read_group`): per run position, its spectra
     before their series are numbered and its peak width (``made``); the file's record
-    (instrument, profile scans, whether its fragments are fitted through the per-scan cut,
+    (instrument, profile scans, whether its spectra are fitted through the per-scan cut,
     whether it is reduced without recorded noise; None when only some targets were read
     again); the format's ``extra`` for the record when asked for; per run, what find_peak's
     search did (``aligned``); and the spectra whose fragment peak the acquisition cut."""
@@ -1555,8 +1558,7 @@ class _GroupRead:
 
 
 def _read_group(f, members, runs, member_targets, windows, common, *, only=None,
-                scan_cuts=None, extra=None, fragments: bool = False, each=None,
-                calibrate=None) -> _GroupRead:
+                scan_cuts=None, extra=None, each=None, calibrate=None) -> _GroupRead:
     """The spectra of the runs ``members`` (positions; ``runs`` and ``member_targets`` theirs),
     which all read the open file ``f`` (a :class:`_SharedFile` made with ``windows``):
     :func:`_run_spectra` of each, in order, with ``common`` (its keyword arguments shared by
@@ -1575,7 +1577,7 @@ def _read_group(f, members, runs, member_targets, windows, common, *, only=None,
     if only is None:
         instrument = instrument_record(f)
         cut, unrecorded = config.scan_cut is True, False
-        if config.scan_cut == "auto" and (profile or {}).get("reduced") and fragments:
+        if config.scan_cut == "auto" and (profile or {}).get("reduced"):
             cut = records_noise(f)
             unrecorded = not cut
         out.record = (instrument, profile, cut, unrecorded)
@@ -1852,7 +1854,6 @@ def _read_runs(
         common.update(gates=gates)
         unclear_of = unclear
     elution_cut: set[str] = set()  # the spectra whose fragment peak the acquisition cut
-    fragments = _has_fragments(targets)
     # the m/z calibration's offsets, measured as each file is read (file_offsets)
     calibrate = list(targets) if config.mz_calibration == "auto" else None
     known_offsets: dict[tuple, float | None] = {}
@@ -1935,7 +1936,7 @@ def _read_runs(
                 (fmt.spec, opened[members[0]],
                  (members, [runs[n] for n in members], member_targets[i], windows, common),
                  dict(want_extra=fmt.extra is not None and not extra and i == 0,
-                      fragments=fragments, calibrate=calibrate), search)
+                      calibrate=calibrate), search)
                 for i, members in enumerate(groups)], n_workers, got_searched, cancel)
             return out
         if n_workers > 1:
@@ -1949,7 +1950,7 @@ def _read_runs(
                 (fmt.spec, opened[members[0]],
                  (members, [runs[n] for n in members], member_targets[i], windows, common),
                  dict(want_extra=fmt.extra is not None and not extra and i == 0,
-                      fragments=fragments, calibrate=calibrate))
+                      calibrate=calibrate))
                 for i, members in enumerate(groups)], n_workers, got, cancel)
             return out
         for i, members in enumerate(groups):
@@ -1961,7 +1962,7 @@ def _read_runs(
                     _SharedFile(opened_file, windows), members, [runs[n] for n in members],
                     member_targets[i], windows, common, only=only, scan_cuts=scan_cuts,
                     extra=(fmt.extra if fmt.extra is not None and not extra and only is None
-                           else None), fragments=fragments, each=each, calibrate=calibrate))
+                           else None), each=each, calibrate=calibrate))
         return out
 
     aligned: dict[int, dict] = {}  # per run: what find_peak's search did (find_peaks)
@@ -2125,8 +2126,7 @@ def _read_runs(
         **({SAMPLES_TIE: True} if tie else {}),
         **extra,
     }
-    if text := reduced_profile_text(profiles, cut=source["scan_cut"], setting=config.scan_cut,
-                                    fragments=_has_fragments(targets)):
+    if text := reduced_profile_text(profiles, cut=source["scan_cut"], setting=config.scan_cut):
         log.warning("%s", text)
     if kept_runs is not None and "retention_search" in stored_source:
         source["retention_search"] = stored_source["retention_search"]  # the controls' own
@@ -2592,7 +2592,7 @@ def _run_spectra(f, run: MzmlRun, targets, windows, *, project, config,
     mobility bins are summed over its drift range only, and the series without a clear one are
     to be flagged. The spectra whose found fragment peak the acquisition cut
     (``find_fragment_peak``) are added to ``elution_cut`` (spectrum ids). ``scan_cut``: record
-    the fragment spectra's scans for the per-scan cut (decided per file, ``[input.scans]
+    every spectrum's scans for the per-scan cut (decided per file, ``[input.scans]
     scan_cut``). ``memo``: the file's results kept for its other runs (:func:`_run_scans`).
     ``alignment``: filled with what find_peak's search did in this run (:func:`find_peaks`).
     ``reduced``: the file's profile scans are reduced (:func:`profile_record`), so each
@@ -3495,11 +3495,14 @@ def _ladder_trace(scans, pred: np.ndarray, half: np.ndarray) -> np.ndarray:
 def _channels(targets, plans, which, by_plan: bool = True) -> list[list[int]]:
     """The positions of the ``which`` targets (with a plan) grouped by channel
     (:func:`_channel`) and, with ``by_plan``, by planned scans (else a channel stays one group
-    when one of its ions has a window of its own, ``rt_elution_windows``)."""
+    when one of its ions has a window of its own, ``rt_elution_windows``). A target that is no
+    fragment ion (an MS1 peptide, each charge state its own target) is a channel of its own:
+    its scans are weighed by the trace of its own predicted peaks (PLAN Next steps 24)."""
     channels: dict[tuple, list] = {}
     for t_i, (target, plan) in enumerate(zip(targets, plans, strict=True)):
         if which[t_i] and plan is not None:
-            key = (_channel(target), np.asarray(plan[0]).tobytes() if by_plan else b"")
+            key = ((_channel(target) if _is_fragment(target) else ("own", t_i)),
+                   np.asarray(plan[0]).tobytes() if by_plan else b"")
             channels.setdefault(key, []).append(t_i)
     return list(channels.values())
 
@@ -3538,14 +3541,16 @@ def _channel_traces(table: ScanTable, targets, plans, channels, by_index, picker
 
 def _scan_records(f, table: ScanTable, targets, plans, by_index, windows, picker: PickerConfig,
                   registry) -> dict[int, np.ndarray]:
-    """For ``scan_cut``: the trace of every fragment target's channel over its planned scans
-    (target position -> trace, aligned with the plan's scan order). The channel is the whole
-    ladder read from the same scans: an ion given a window of its own (``rt_elution_windows``)
-    stays in it, so its scans are weighed by the whole channel's trace, and its siblings' by
-    the same trace as before (measured on the private targeted dataset, 2026-11-08: one ion's
-    edited window had moved the weights of 557 sibling series by about 0.5 %)."""
-    which = [("fragment" in dict(t.entry.extra) and t.ms_level >= 2) for t in targets]
-    if not any(w and p is not None for w, p in zip(which, plans, strict=True)):
+    """For ``scan_cut``: the trace of every target's channel over its planned scans (target
+    position -> trace, aligned with the plan's scan order; every target with a plan, MS1
+    peptides included). A fragment's channel is the whole ladder read from the same scans: an
+    ion given a window of its own (``rt_elution_windows``) stays in it, so its scans are
+    weighed by the whole channel's trace, and its siblings' by the same trace as before
+    (measured on the private targeted dataset, 2026-11-08: one ion's edited window had moved
+    the weights of 557 sibling series by about 0.5 %). An MS1 peptide's channel is itself
+    (:func:`_channels`)."""
+    which = [p is not None for p in plans]
+    if not any(which):
         return {}
     r_mz = float(getattr(f, "resolving_power_mz", np.nan))
     traces = {}
@@ -3567,11 +3572,11 @@ _NO_NOISE = ("scan_cut needs the noise each scan recorded: Thermo raw files (for
 
 
 def records_noise(f) -> bool:
-    """Whether a scan file records the noise of its fragment scans (Thermo raw, or mzML
-    converted with ThermoRawFileParser's ``-N``): looked for in up to three MSn scans spread
-    through the file."""
+    """Whether a scan file records the noise of its scans (Thermo raw, or mzML converted with
+    ThermoRawFileParser's ``-N``): looked for in up to three scans of any MS level spread
+    through the file (an MS1-only file records it in its MS1 scans)."""
     table = f.scans()
-    idx = np.flatnonzero(table.ms_level >= 2)
+    idx = np.flatnonzero(table.ms_level >= 1)
     for i in idx[np.linspace(0, len(idx) - 1, min(3, len(idx))).astype(int)]:
         got = _scan_noise(f, f.scan(int(i)), int(i))
         if got is not None and np.any(np.asarray(got[1], dtype=float) > 0):
@@ -3579,8 +3584,9 @@ def records_noise(f) -> bool:
     return False
 
 
-def _has_fragments(targets) -> bool:
-    return any("fragment" in dict(t.entry.extra) and t.ms_level >= 2 for t in targets)
+def _is_fragment(target) -> bool:
+    """Whether a target is a fragment ion read in MSn scans (else an MS1 peptide)."""
+    return "fragment" in dict(target.entry.extra) and target.ms_level >= 2
 
 
 def _scan_noise(f, scan: Scan, index: int) -> tuple[np.ndarray, np.ndarray] | None:
@@ -3810,13 +3816,12 @@ def profile_record(f) -> dict | None:
 
 
 def reduced_profile_text(records: Sequence[dict | None], *, cut: Mapping | None = None,
-                         setting: str | bool = False, fragments: bool = False) -> str | None:
+                         setting: str | bool = False) -> str | None:
     """One sentence on the reduced profile scans among a dataset's files (``records``: one
     :func:`profile_record` per file) and what hxex does about them: ``cut`` (the read record's
-    ``scan_cut``: the files whose fragments were fitted through the cut, and the reduced files
-    without recorded noise; None: all files with ``setting`` True, none otherwise), ``setting``
-    (``[input.scans] scan_cut``) and ``fragments`` (whether fragment ions are read). None when no
-    file's are reduced."""
+    ``scan_cut``: the files whose spectra were fitted through the cut, and the reduced files
+    without recorded noise; None: all files with ``setting`` True, none otherwise) and
+    ``setting`` (``[input.scans] scan_cut``). None when no file's are reduced."""
     reduced = [r for r in records if r and r.get("reduced")]
     if not reduced:
         return None
@@ -3831,7 +3836,7 @@ def reduced_profile_text(records: Sequence[dict | None], *, cut: Mapping | None 
             f"{share:.0%} of the points are 0{cut_text}): the instrument deleted, in each scan, "
             "the peaks below its noise threshold, so weak isotope peaks (the heavy side of dim "
             "envelopes, weak fragments) read low or 0 once scans are summed; "
-            f"{_correction_text(reduced, at, cut, setting, fragments)} "
+            f"{_correction_text(reduced, cut, setting)} "
             "(guide: Inputs, Reduced profile data)")
 
 
@@ -3842,29 +3847,24 @@ def _files(n: int, of: int) -> str:
     return f"the {of} reduced files" if n == of else f"{n} of the {of} reduced files"
 
 
-def _correction_text(reduced, at, cut: Mapping | None, setting, fragments: bool) -> str:
-    """What hxex does about the reduced files' cut, for :func:`reduced_profile_text`."""
-    ms1 = any(level == "1" for level, _ in at)
-    if not fragments:
-        return "hxex fits peptide (MS1) spectra without allowing for this cut"
+def _correction_text(reduced, cut: Mapping | None, setting) -> str:
+    """What hxex does about the reduced files' cut, for :func:`reduced_profile_text` (every
+    spectrum of a file alike, MS1 peptides and fragment ions: PLAN Next steps 24)."""
     if setting is False:
         return "hxex fits without allowing for this cut ([input.scans] scan_cut = false)"
     n_cut = len(cut["files"]) if cut is not None else (len(reduced) if setting is True else 0)
     n_none = len(cut.get("no_noise", ())) if cut is not None else 0
     parts = []
     if n_cut:
-        parts.append(f"hxex fits the fragment spectra of {_files(n_cut, len(reduced))} through "
-                     "this cut ([input.scans] scan_cut)")
+        parts.append(f"hxex fits the spectra of {_files(n_cut, len(reduced))} through this cut "
+                     "at K = 1 ([input.scans] scan_cut)")
     if n_none:
         verb = "records" if n_none == 1 else "record"
-        parts.append(f"{_files(n_none, len(reduced))} {verb} no noise, so the fragment spectra "
-                     "of those files are fitted without allowing for it (read the Thermo raw "
-                     "files, or convert "
-                     "them with ThermoRawFileParser's -N)")
+        parts.append(f"{_files(n_none, len(reduced))} {verb} no noise, so the spectra of "
+                     "those files are fitted without allowing for it (read the Thermo raw "
+                     "files, or convert them with ThermoRawFileParser's -N)")
     if not parts:
-        parts.append("hxex fits the fragment spectra without allowing for this cut")
-    if ms1:
-        parts.append("peptide (MS1) spectra are fitted without allowing for it")
+        parts.append("hxex fits without allowing for this cut")
     return "; ".join(parts)
 
 

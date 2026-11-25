@@ -34,7 +34,7 @@ import io
 import logging
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -286,9 +286,7 @@ def moved_sheet(sheet: ReviewSheet, moves: Moves) -> ReviewSheet:
     """``sheet`` with the entries of ``moves.moved`` under their spectrum's new id."""
     if not moves.moved:
         return sheet
-    import dataclasses
-
-    return dataclasses.replace(
+    return replace(
         sheet, spectrum_id=tuple(moves.moved.get(s, s) for s in sheet.spectrum_id),
         unreviewed=tuple(moves.moved.get(s, s) for s in sheet.unreviewed))
 
@@ -345,6 +343,18 @@ def apply_review_table(results, sheet: ReviewSheet | None, *, unfitted: str = "r
                          f"{len(beyond)} spectra ({', '.join(beyond[:3])}); the run tried K = "
                          f"{', '.join(map(str, tried))}: change [run.fit] k_min or k_max and "
                          "run again, or choose another K")
+    # a K above 1 for a spectrum fitted through the instrument's per-scan cut (K = 1 only, PLAN
+    # Next steps 24): warned about and ignored (the row's status and note still count)
+    through = [sid for sid, k in zip(sheet.spectrum_id, sheet.k, strict=True)
+               if k > 1 and sid in index and fit.cut[index[sid]]]
+    if through:
+        log.warning("the review table %s chooses K above 1 for %d spectra fitted through the "
+                    "instrument's per-scan cut, which are fitted at K = 1 only (for example "
+                    "%s): that choice is ignored (their status and note still count)",
+                    sheet.path, len(through), ", ".join(through[:3]))
+        through = set(through)
+        sheet = replace(sheet, k=tuple(0 if sid in through else k for sid, k in
+                                       zip(sheet.spectrum_id, sheet.k, strict=True)))
     skipped = [f"{sid} (K = {k})" for sid, k in zip(sheet.spectrum_id, sheet.k, strict=True)
                if k > 0 and sid in index and not fit.fitted(k)[index[sid]]]
     if skipped and unfitted == "raise":

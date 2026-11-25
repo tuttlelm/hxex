@@ -6,6 +6,7 @@ offscreen (set before pytest-qt makes the application, so a run of this file alo
 window on the screen)."""
 import tomllib
 
+import numpy as np
 import pytest
 
 from hxex.cli import main
@@ -478,6 +479,30 @@ def test_back_and_forward_step_through_every_spectrum(qtbot, window_on):
     page.review.previous.click()
     assert page.tree.currentItem().toolTip(0) == seen[-2]
     assert not page.step_spectrum(1) or page.tree.currentItem().toolTip(0) == seen[-1]
+
+
+def test_a_spectrum_fitted_through_the_cut_offers_k_one_alone(qtbot, window_on):
+    """The review panel offers K = 1 alone for a spectrum fitted through the instrument's
+    per-scan cut (fitted at K = 1 only: PLAN Next steps 24), its item and the box's tooltip
+    saying why; every K again for other spectra."""
+    import dataclasses
+
+    window, project, open_ = window_on
+    page = open_(project)
+    panel = page.review
+    results = page.results
+    cut = np.zeros(len(results.fit), dtype=bool)
+    cut[0] = True
+    page.results = dataclasses.replace(results, fit=dataclasses.replace(results.fit, cut=cut))
+    panel.show_spectra([0], "one spectrum")
+    items = [panel.k.itemText(i) for i in range(panel.k.count())]
+    assert len(items) == 2 and items[1].startswith("K=1 (the only K through the per-scan cut)")
+    assert "per-scan cut" in panel.k.toolTip() and "this spectrum is" in panel.k.toolTip()
+    panel.show_spectra([0, 1], "two spectra")
+    assert panel.k.count() == 2 and "1 of these spectra are" in panel.k.toolTip()
+    panel.show_spectra([1], "another")
+    assert panel.k.count() == 1 + len(results.fit.config.k_values)
+    assert "per-scan cut" not in panel.k.toolTip()
 
 
 def test_each_status_names_its_own_key(window_on):

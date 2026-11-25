@@ -85,11 +85,12 @@ signal never reach the fit and are handled before it.
   of one ladder whose masses differ by close to whole isotope steps (a c and a z ion lacking
   different end residues), two charges of one ion type, and the bright precursor at 3+ or 4+.
   Ions that are not read (a, b and y ions) are not assessed.
-- ``below_noise``: a fragment spectrum fitted through the instrument's per-scan cut
-  (``[input.scans] scan_cut``) whose tallest peak, in the scan where it is largest, is below
-  ``min_signal_to_noise`` (4) times the noise that scan recorded there: in reduced profile scans
-  so many of its peaks were deleted scan by scan that even the cut-aware fit cannot recover its
-  deuteration (HISTORY 308: below about 4 x at the elution's top, no fit does). The statistic is
+- ``below_noise``: a spectrum fitted through the instrument's per-scan cut (``[input.scans]
+  scan_cut``; a fragment ion, or since 2026-11-25 an MS1 peptide of a reduced file) whose
+  tallest peak, in the scan where it is largest, is below ``min_signal_to_noise`` (4) times the
+  noise that scan recorded there: in reduced profile scans so many of its peaks were deleted
+  scan by scan that even the cut-aware fit cannot recover its deuteration (HISTORY 308: below
+  about 4 x at the elution's top, no fit does). The statistic is
   ``signal_to_noise`` (the tallest bin's reading times its scan's share of the signal, over that
   scan's noise there, at the scan where this is largest; 0 for a spectrum with nothing read).
   Measured on a targeted dataset (2026-11-07), fits through the cut: 38 % of the labelled and
@@ -219,8 +220,8 @@ class QualityConfig:
       fragment scans reads further than this from its parent's MS1 spectrum; None: off.
     - ``max_ion_overlap``: ``overlapping_ion`` when another ion of the same scans puts at least
       this share of a fragment's picked intensity on its bins; None: off.
-    - ``min_signal_to_noise``: ``below_noise`` when a fragment spectrum fitted through the
-      per-scan cut has its tallest peak below this times its scan's recorded noise; None: off.
+    - ``min_signal_to_noise``: ``below_noise`` when a spectrum fitted through the per-scan
+      cut has its tallest peak below this times its scan's recorded noise; None: off.
     - ``spectrum_off_mz_sd``: ``spectrum_off_mz`` when a spectrum's m/z offset is further than
       this many times the run's scatter (for its brightness) from its injection's median;
       None: off.

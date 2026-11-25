@@ -1787,6 +1787,49 @@ def test_a_chosen_k_the_screen_skipped_waits_for_a_run():
     refuse_unfitted(screened)  # nothing chosen: nothing refused
 
 
+def test_a_review_k_above_one_is_ignored_for_a_spectrum_fitted_through_the_cut(tmp_path,
+                                                                                caplog):
+    """A spectrum fitted through the instrument's per-scan cut is fitted at K = 1 only (PLAN
+    Next steps 24), so a review K above 1 for it can never be fitted: the bundle's review layer
+    ignores it (the fit's K stays, nothing waits for a run, the stage check sees nothing to
+    fit), a review table choosing it warns, naming the cut, and keeps the row's status and
+    note; the fit's `cut` column goes through the bundle (absent in older bundles: false)."""
+    from hxex.io import open_bundle, write_bundle
+    from hxex.pipeline import _unfitted_choices
+    from hxex.review_table import apply_review_table, read_review_table
+
+    raw = raw_spectra(n_series=1)
+    plain = Results.from_run(run(raw, config(bootstrap=None)), spectra=raw)
+    cut = np.zeros(len(plain.fit), dtype=bool)
+    cut[2] = True
+    fit = dataclasses.replace(plain.fit, cut=cut)
+    results = dataclasses.replace(plain, fit=fit)
+    sid, other = (str(fit.spectrum_id[i]) for i in (2, 3))
+    review = ReviewTable.empty().update(sid, k_override=2).update(other, k_override=2)
+    effective = review.effective_K(fit)  # the bundle's own check: nothing raised
+    assert effective[2] == fit.selected_K[2] and effective[3] == 2
+    assert review.unfitted(fit) == {}
+    viewed = results.with_review(review)
+    assert viewed.unfitted_choices == {} and viewed.effective_K[2] == fit.selected_K[2]
+    assert not _unfitted_choices(fit, {sid: 2, other: 2}).any()
+    path = tmp_path / "t.csv"
+    path.write_text("spectrum_id,review_status,review_K,note\n"
+                    f"{sid},accepted,2,looked\n{other},,2,\n")
+    with caplog.at_level("WARNING", logger="hxex.review_table"):
+        view = apply_review_table(results, read_review_table(path))
+    assert any("fitted through the instrument's per-scan cut" in r.getMessage()
+               and sid in r.getMessage() for r in caplog.records)
+    assert view.review.get(sid)["k_override"] == 0 and view.review.get(sid)["note"] == "looked"
+    assert view.review_status[2] == "accepted" and view.review.get(other)["k_override"] == 2
+    # the cut column in the bundle
+    bundle = write_bundle(tmp_path / "b", measurements=results.measurements, fit=fit)
+    with open_bundle(bundle) as b:
+        np.testing.assert_array_equal(b.fit().cut, cut)
+    assert not plain.fit.cut.any() and fit.select([2, 0]).cut.tolist() == [True, False]
+    merged = type(fit).merge([fit.select([2]), fit.select([0, 1])], [[2], [0, 1]])
+    assert merged.cut.tolist() == [False, False, True]
+
+
 def test_a_legend_above_a_panel_wraps_rather_than_squeezing_it():
     """legend_columns gives every entry its own column while they fit across the panel, else
     fewer, balanced over the rows (ten samples and modified forms had squeezed the residue

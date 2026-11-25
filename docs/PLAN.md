@@ -1299,6 +1299,12 @@ Planned, not built:
        (the `fragments and` condition), the guide's "Fitting fragment ions through the cut"
        (renamed, peptides added), BUNDLE.md, `flags.md`. Reuse: the records are part of what a
        kept fit must share, so every MS1 spectrum of a reduced file is fitted again once.
+       BUILT 2026-11-25 (HISTORY 452): as designed; the fit result marks the rows fitted through the
+       cut (`FitResult.cut`), which the review rule, the stage check and the window read. Check
+       (that HISTORY item): the Orbitrap digest reproduces the measured arm, files without a
+       cut are bit-identical, and the private targeted dataset's MS1 parents at K = 2 before
+       (the vials with an unprotected population) are K = 1 only now, held out of the set
+       test: the cost step 2 removes.
      - **Step 1, the brightness flag.** `below_noise` fires on any spectrum with a record
        (697 of the digest's MS1 spectra at the fragments' 4 x). For peptides its level is not
        measured: in the build check, the K = 1 replicate deviation and the undeuterated

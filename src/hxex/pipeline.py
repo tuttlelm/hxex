@@ -1193,12 +1193,14 @@ def _missing_choices(fit: FitResult, by_k: Mapping[int, BootstrapResult] | None,
 def _unfitted_choices(fit: FitResult, chosen: Mapping[str, int]) -> np.ndarray:
     """For each row of ``fit``, the K chosen for it (``chosen``, spectrum id -> K) when that K,
     or a K between 2 and it, was not fitted for it (the screen skipped it); else 0. A K the
-    run never tried is not counted (it cannot be fitted without the run's settings)."""
+    run never tried is not counted (it cannot be fitted without the run's settings), nor a K
+    above 1 for a spectrum fitted through the per-scan cut (K = 1 only: the choice is ignored,
+    :meth:`hxex.io.bundle.ReviewTable.effective_K`)."""
     index = {str(s): i for i, s in enumerate(fit.spectrum_id)}
     need = np.zeros(len(fit), dtype=np.int64)
     for sid, k in chosen.items():
         i = index.get(str(sid))
-        if i is None or not k or k not in fit.fits:
+        if i is None or not k or k not in fit.fits or (k > 1 and fit.cut[i]):
             continue
         if any(not fit.fitted(j)[i] for j in fit.k_values if 1 < j <= k):
             need[i] = int(k)

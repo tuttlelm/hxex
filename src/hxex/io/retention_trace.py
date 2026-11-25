@@ -41,6 +41,7 @@ from .mzml import (
     MzmlTarget,
     _channel,
     _gated_kind,
+    _is_fragment,
     _ladder_trace,
     _run_file_name,
     _scan_record,
@@ -457,9 +458,10 @@ class TraceReader:
         ``window`` (minutes, the acquisition clock; the scans inside it, ends included) and,
         when given, over the ``drift`` range (ms) of scans with ion mobility bins: the scans
         summed as the reader sums them (:func:`hxex.io.mzml.read_mzml`), within the record's m/z
-        window, with the file's m/z offset taken out, and, for a fragment ion of a file the run
-        fitted through the instrument's per-scan cut (the record's ``scan_cut``), with the
-        scans' record the run gave its spectra (``Spectrum.scans``; audit of 2026-11-15, F-3).
+        window, with the file's m/z offset taken out, and, for a spectrum of a file the run
+        fitted through the instrument's per-scan cut (the record's ``scan_cut``; MS1 peptides
+        and fragment ions alike), with the scans' record the run gave its spectra
+        (``Spectrum.scans``; audit of 2026-11-15, F-3).
         Its id names the new scans. Raises
         ValueError when the spectrum cannot be summed again (a kinetics run, no scan in the
         window, an id that names no run) and FileNotFoundError when its file is not found."""
@@ -474,19 +476,19 @@ class TraceReader:
             return self._spectrum(spectrum_id, data_id, window, drift, profile)
 
     def _cut_members(self, run_i: int, t_i: int) -> list[int] | None:
-        """The targets of the channel of fragment target ``t_i`` in run ``run_i`` (itself
-        among them) when the run fitted that file's fragments through the per-scan cut; None
-        when it did not, or the target is no fragment ion."""
+        """The targets of the channel of target ``t_i`` in run ``run_i`` (itself among them)
+        when the run fitted that file's spectra through the per-scan cut (the fragments of one
+        channel together, an MS1 peptide a channel of its own, as :func:`hxex.io.mzml._channels`
+        groups them); None when the run did not."""
         target = self.targets[t_i]
-        if not ("fragment" in dict(target.entry.extra) and target.ms_level >= 2):
-            return None
         cut = (self.source.get("scan_cut") or {}).get("files") or []
         if _run_file_name(self.runs[run_i].path) not in cut:
             return None
+        if not _is_fragment(target):
+            return [t_i]
         run, key = self.runs[run_i], _channel(target)
         return [j for j, t in enumerate(self.targets)
-                if "fragment" in dict(t.entry.extra) and t.ms_level >= 2 and _channel(t) == key
-                and target_applies(t, run)]
+                if _is_fragment(t) and _channel(t) == key and target_applies(t, run)]
 
     def _spectrum(self, spectrum_id, data_id, window, drift, profile=False) -> Summed:
         where = self.locate(spectrum_id, data_id)
