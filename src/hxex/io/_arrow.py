@@ -13,7 +13,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from ..spectra import ScanCut, ScanRecord, SpectrumSet, _objects
+from ..spectra import CUT_HALF, CUT_STEEPNESS, ScanCut, ScanRecord, SpectrumSet, _objects
 
 
 def _str(values) -> pa.Array:
@@ -186,18 +186,52 @@ def _spectra_table(s: SpectrumSet) -> pa.Table:
 
 # the scans' record of each spectrum (hxex.spectra.ScanRecord; [input.scans] scan_cut)
 SCAN_RECORD = ("scan_weights", "scan_noise_mz", "scan_noise")
+# the response the record's spectrum is read with (scan type, half, steepness; one value each)
+SCAN_RESPONSE = ("scan_type", "scan_half", "scan_steepness")
 # the same at the picked bins (hxex.spectra.ScanCut), in the measurements table
 SCAN_CUT = ("cut_weights", "cut_noise")
+CUT_RESPONSE = ("cut_half", "cut_steepness")
+
+
+def _response_columns(items, names) -> dict[str, pa.Array]:
+    """The scalar columns ``names`` (type, half, steepness; the type left out when ``names``
+    has two) of the records or cuts ``items`` (null where there is none)."""
+    out = {}
+    if len(names) == 3:
+        out[names[0]] = pa.array([None if r is None else str(r.scan_type) for r in items],
+                                 pa.string())
+    out[names[-2]] = pa.array([None if r is None else float(r.half) for r in items],
+                              pa.float64())
+    out[names[-1]] = pa.array([None if r is None else float(r.steepness) for r in items],
+                              pa.float64())
+    return out
+
+
+def _response_read(t: pa.Table, names, n: int) -> tuple[list, np.ndarray, np.ndarray]:
+    """The scan types, halves and steepnesses stored in ``t`` (the built-in response where the
+    columns are absent: bundles made before the response was measured)."""
+    types = ([""] * n if len(names) < 3 or names[0] not in t.column_names
+             else [s or "" for s in t.column(names[0]).to_pylist()])
+
+    def floats(name, default):
+        if name not in t.column_names:
+            return np.full(n, default)
+        v = np.asarray(t.column(name).to_numpy(zero_copy_only=False), dtype=np.float64)
+        return np.where(np.isfinite(v), v, default)
+
+    return types, floats(names[-2], CUT_HALF), floats(names[-1], CUT_STEEPNESS)
 
 
 def _record_columns(records) -> dict[str, pa.Array]:
-    """The list columns of :data:`SCAN_RECORD` (null rows where nothing was recorded)."""
+    """The list columns of :data:`SCAN_RECORD` and the scalars of :data:`SCAN_RESPONSE` (null
+    rows where nothing was recorded)."""
     def each(get):
         return [None if r is None else np.asarray(get(r), dtype=np.float64).reshape(-1)
                 for r in records]
     return {"scan_weights": _ragged(each(lambda r: r.weights), pa.float64()),
             "scan_noise_mz": _ragged(each(lambda r: r.noise_mz), pa.float64()),
-            "scan_noise": _ragged(each(lambda r: r.noise), pa.float64())}
+            "scan_noise": _ragged(each(lambda r: r.noise), pa.float64()),
+            **_response_columns(records, SCAN_RESPONSE)}
 
 
 def _records(t: pa.Table) -> np.ndarray | None:
@@ -206,18 +240,22 @@ def _records(t: pa.Table) -> np.ndarray | None:
         return None
     nulls = np.asarray(t.column("scan_weights").is_null().to_numpy(zero_copy_only=False))
     w, mz, noise = (_split(*_ragged_read(t, name)) for name in SCAN_RECORD)
+    types, half, steep = _response_read(t, SCAN_RESPONSE, t.num_rows)
     return _objects([None if nulls[i] else ScanRecord(
         np.asarray(w[i], float), np.asarray(mz[i], float),
-        np.asarray(noise[i], float).reshape(len(w[i]), len(mz[i])))
+        np.asarray(noise[i], float).reshape(len(w[i]), len(mz[i])), types[i], float(half[i]),
+        float(steep[i]))
         for i in range(t.num_rows)])
 
 
 def _cut_columns(cuts) -> dict[str, pa.Array]:
-    """The list columns of :data:`SCAN_CUT` (null rows where there is no cut)."""
+    """The list columns of :data:`SCAN_CUT` and the scalars of :data:`CUT_RESPONSE` (null rows
+    where there is no cut)."""
     return {"cut_weights": _ragged([None if c is None else np.asarray(c.weights, float)
                                     for c in cuts], pa.float64()),
             "cut_noise": _ragged([None if c is None else np.asarray(c.noise, float).reshape(-1)
-                                  for c in cuts], pa.float64())}
+                                  for c in cuts], pa.float64()),
+            **_response_columns(cuts, CUT_RESPONSE)}
 
 
 def _cuts(t: pa.Table, bins: Sequence[np.ndarray]) -> tuple | None:
@@ -227,8 +265,10 @@ def _cuts(t: pa.Table, bins: Sequence[np.ndarray]) -> tuple | None:
         return None
     nulls = np.asarray(t.column("cut_weights").is_null().to_numpy(zero_copy_only=False))
     w, noise = (_split(*_ragged_read(t, name)) for name in SCAN_CUT)
+    _, half, steep = _response_read(t, CUT_RESPONSE, t.num_rows)
     return tuple(None if nulls[i] else ScanCut(
-        np.asarray(w[i], float), np.asarray(noise[i], float).reshape(len(bins[i]), len(w[i])))
+        np.asarray(w[i], float), np.asarray(noise[i], float).reshape(len(bins[i]), len(w[i])),
+        float(half[i]), float(steep[i]))
         for i in range(t.num_rows))
 
 

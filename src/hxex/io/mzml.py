@@ -66,6 +66,16 @@ from ..spectra import (
     time_point,
 )
 from ._parallel import map_tasks, read_workers
+from .cut_response import (
+    CutResponse,
+    add_readings,
+    built_in,
+    fit_response,
+    new_bands,
+    responses_text,
+    scan_readings,
+    scan_type_of,
+)
 from .drift_gate import (
     SECOND_PEAK,
     DriftProfiles,
@@ -1554,6 +1564,9 @@ class _GroupRead:
     extra: dict | None = None
     aligned: dict = field(default_factory=dict)
     elution_cut: set = field(default_factory=set)
+    # the per-scan cut's readings of the file's undeuterated spectra, by scan type
+    # (:mod:`hxex.io.cut_response`: bands and the number of spectra)
+    response: dict = field(default_factory=dict)
     offsets: dict = field(default_factory=dict)  # the m/z calibration's, by spectrum
 
 
@@ -1588,6 +1601,7 @@ def _read_group(f, members, runs, member_targets, windows, common, *, only=None,
         out.made[n] = _run_spectra(
             f, run, targets, windows, only=None if only is None else only[n],
             scan_cut=cut if only is None else scan_cuts[n], memo=f.memo, alignment=alignment,
+            response=out.response if only is None and cut else None,
             reduced=bool((profile or {}).get("reduced")),
             elution_cut=out.elution_cut if config.find_fragment_peak else None, **common)
         if alignment is not None:
@@ -1911,6 +1925,10 @@ def _read_runs(
             aligned.update(got.aligned)
             elution_cut.update(got.elution_cut)
             known_offsets.update(got.offsets)
+            for kind, item in got.response.items():
+                mine = response_bands.setdefault(kind, {"bands": new_bands(), "n_spectra": 0})
+                mine["bands"] += item["bands"]
+                mine["n_spectra"] += item["n_spectra"]
 
         def each(n, stage):
             nonlocal done
@@ -1966,6 +1984,7 @@ def _read_runs(
         return out
 
     aligned: dict[int, dict] = {}  # per run: what find_peak's search did (find_peaks)
+    response_bands: dict[str, dict] = {}  # the per-scan cut's readings, by scan type
 
     def number(numbers, made):
         """Number the series of the runs ``numbers`` in this order (the order a run-by-run
@@ -2093,6 +2112,10 @@ def _read_runs(
                 int(stored_calibration[n]["n_spectra"])) for n in range(len(runs))]
         _calibration_text(calibration, recorded, picker)
     spectra = [s for part in per_run for s in part]
+    responses = _cut_responses(response_bands, spectra, stored_source.get("cut_response")
+                               if kept_runs is not None else None)
+    if responses:
+        spectra = [_with_response(s, responses) for s in spectra]
     origin = [n for n, part in enumerate(per_run) for _ in part]  # the run of each spectrum
     elution_cut &= {s.spectrum_id for s in spectra}  # a reread replaces a spectrum
     if not spectra:
@@ -2123,6 +2146,7 @@ def _read_runs(
         "profile": profiles,
         "scan_cut": {"files": [Path(recorded[n]).name for n in sorted(cut_by_run)
                                if cut_by_run[n]], "no_noise": no_noise},
+        "cut_response": [r.to_dict() for r in responses.values()],
         **({SAMPLES_TIE: True} if tie else {}),
         **extra,
     }
@@ -2580,6 +2604,7 @@ def _run_spectra(f, run: MzmlRun, targets, windows, *, project, config,
                  joins: Mapping[tuple[str, int], int] | None = None,
                  gates: Mapping[tuple, DriftRange] | None = None,
                  elution_cut: set[str] | None = None, scan_cut: bool = False,
+                 response: dict | None = None,
                  memo: dict | None = None, alignment: dict | None = None,
                  reduced: bool = False) -> tuple[list, float]:
     """The spectra of every target of this run (:func:`target_applies`; with ``only``, those
@@ -2611,6 +2636,7 @@ def _run_spectra(f, run: MzmlRun, targets, windows, *, project, config,
     traces = (_scan_records(f, table, targets, plans, by_index, windows, picker, registry)
               if scan_cut else {})
     noise_cache: dict[int, tuple] = {}
+    response_plans: dict[tuple, tuple] = {}  # each ion's bins and envelope, for the readings
     parent_rt: dict[tuple, float] = {}  # a parent's retention time, for its fragments
     no_spectrum_type: set[Path] = set()  # files warned about scans without a spectrum type
     made: list[tuple[tuple[str, int], bool, list]] = []
@@ -2627,6 +2653,9 @@ def _run_spectra(f, run: MzmlRun, targets, windows, *, project, config,
         for g in groups:
             positions = tuple(int(table.index[order[i]]) for i in g)
             scans = [by_index[i] for i in positions]
+            if response is not None and run.role == UNDEUT and t_i in traces and scans:
+                _response_readings(f, scans, positions, entry, picker, registry, noise_cache,
+                                   by_index, response, response_plans)
             summed = (None if memo is None
                       else memo.get(("spectrum", lo, hi, gate, positions)))
             if summed is None:
@@ -3609,19 +3638,13 @@ def _scan_record(f, table: ScanTable, order, g, trace, window, noise_cache,
     w = w / w.sum() if w.sum() > 0 else np.full(len(w), 1.0 / max(len(w), 1))
     grid = np.linspace(window[0], window[1], _NOISE_POINTS)
     noise = np.full((len(w), len(grid)), np.nan)
-    for j, i in enumerate(np.asarray(g)[keep]):
-        index = int(table.index[order[i]])
-        if index not in noise_cache:
-            got = _scan_noise(f, by_index[index], index)
-            if got is None:
-                raise MzmlError(f"{Path(f.path).name}: scan {index} records no noise; "
-                                + _NO_NOISE)
-            nm, nv = got
-            ok = np.isfinite(nv) & (np.asarray(nv) > 0)
-            nm, nv = np.asarray(nm, float)[ok], np.asarray(nv, float)[ok]
-            srt = np.argsort(nm)
-            noise_cache[index] = (nm[srt], nv[srt])
-        nm, nv = noise_cache[index]
+    kept_index = [int(table.index[order[i]]) for i in np.asarray(g)[keep]]
+    for j, index in enumerate(kept_index):
+        got = _noise_arrays(f, by_index, index, noise_cache)
+        if got is None:
+            raise MzmlError(f"{Path(f.path).name}: scan {index} records no noise; "
+                            + _NO_NOISE)
+        nm, nv = got
         if len(nm):
             noise[j] = np.interp(grid, nm, nv)
     if np.isnan(noise).all():
@@ -3630,7 +3653,105 @@ def _scan_record(f, table: ScanTable, order, g, trace, window, noise_cache,
     # a scan without a centroid stream (nothing recorded): the median of the others
     fill = np.nanmedian(noise, axis=0)
     noise = np.where(np.isnan(noise), fill[None, :], noise)
-    return ScanRecord(w, grid, noise)
+    first = by_index[kept_index[0]]
+    return ScanRecord(w, grid, noise,
+                      scan_type_of(first.ms_level, first.activation, first.resolution))
+
+
+def _noise_arrays(f, by_index, index: int, noise_cache: dict) -> tuple | None:
+    """The noise scan ``index`` recorded, ``(m/z, value)`` sorted and positive only, cached in
+    ``noise_cache``; None when the scan records none."""
+    if index not in noise_cache:
+        got = _scan_noise(f, by_index[index], index)
+        if got is None:
+            noise_cache[index] = None
+        else:
+            nm, nv = got
+            ok = np.isfinite(nv) & (np.asarray(nv) > 0)
+            nm, nv = np.asarray(nm, float)[ok], np.asarray(nv, float)[ok]
+            srt = np.argsort(nm)
+            noise_cache[index] = (nm[srt], nv[srt])
+    return noise_cache[index]
+
+
+def _response_readings(f, scans, positions, entry, picker: PickerConfig, registry, noise_cache,
+                       by_index, response: dict, plans: dict) -> None:
+    """Add one undeuterated spectrum's scans' readings of its natural-abundance peaks to
+    ``response`` (by scan type; :mod:`hxex.io.cut_response`): the ion's predicted bins and
+    envelope from :func:`plan_bins` (kept in ``plans``), the picking window's half-width at
+    them, and each scan's recorded noise there."""
+    key = (entry.peptide, entry.charge, entry.modification)
+    if key not in plans:
+        plan = plan_bins(entry.peptide, entry.charge, modification=entry.modification,
+                         config=picker, registry=registry)
+        plans[key] = (np.asarray(plan.pred_mz, dtype=float),
+                      np.asarray(plan.clusters[0], dtype=float))
+    pred, shape = plans[key]
+    recorded = np.array([s.resolution for s in scans], dtype=float)
+    recorded = recorded[np.isfinite(recorded)]
+    half = np.broadcast_to(np.asarray(picker.half_width(
+        pred, entry.charge, resolving_power=float(np.median(recorded)) if len(recorded) else None,
+        resolving_power_mz=float(getattr(f, "resolving_power_mz", np.nan))), dtype=float),
+        pred.shape)
+    first = scans[0]
+    kind = scan_type_of(first.ms_level, first.activation, first.resolution)
+    item = response.setdefault(kind, {"bands": new_bands(), "n_spectra": 0})
+    n = min(len(shape), len(pred))
+    counted = False
+    for s, index in zip(scans, positions, strict=True):
+        got = _noise_arrays(f, by_index, int(index), noise_cache)
+        if got is None or not len(got[0]) or not len(s.mz):
+            continue
+        noise_at = np.interp(pred[:n], got[0], got[1])
+        mu, reading = scan_readings(np.asarray(s.mz, dtype=float),
+                                    np.asarray(s.intensity, dtype=float), pred, half, shape,
+                                    noise_at)
+        if len(mu):
+            add_readings(item["bands"], mu, reading)
+            counted = True
+    if counted:
+        item["n_spectra"] += 1
+
+
+def _cut_responses(bands: Mapping[str, dict], spectra, stored: Sequence[Mapping] | None
+                   ) -> dict[str, CutResponse]:
+    """The per-scan cut's response of every scan type among the records of ``spectra``:
+    fitted from ``bands`` (the dataset's undeuterated spectra's readings), else taken from
+    ``stored`` (an earlier read's, when the runs were not read again), else the built-in
+    response; logged (a warning where the built-in one stands in). Empty without records."""
+    kinds = sorted({s.scans.scan_type for s in spectra if s.scans is not None})
+    if not kinds:
+        return {}
+    earlier = {r["scan_type"]: CutResponse.from_dict(r) for r in (stored or ())}
+    out = {}
+    for kind in kinds:
+        if kind in bands:
+            item = bands[kind]
+            out[kind] = fit_response(item["bands"], kind, item["n_spectra"])
+        elif kind in earlier:
+            out[kind] = earlier[kind]
+        else:
+            out[kind] = built_in(kind, "no undeuterated spectra summed from scans of this "
+                                 "type in the data read")
+    measured = [r for r in out.values() if r.measured]
+    missing = [r for r in out.values() if not r.measured]
+    if measured:
+        log.info("%s", responses_text(measured))
+    if missing:
+        log.warning("%s (the response measured on one Orbitrap stands in: the cut model may "
+                    "not match this instrument's)", responses_text(missing))
+    return out
+
+
+def _with_response(spectrum, responses: Mapping[str, CutResponse]):
+    """``spectrum`` with its scans' record carrying its scan type's response."""
+    rec = spectrum.scans
+    if rec is None or rec.scan_type not in responses:
+        return spectrum
+    r = responses[rec.scan_type]
+    if rec.half == r.half and rec.steepness == r.steepness:
+        return spectrum
+    return replace(spectrum, scans=replace(rec, half=float(r.half), steepness=float(r.steepness)))
 
 
 def _window_noise(f, positions, by_index, lo: float, hi: float, noise_cache: dict) -> float:

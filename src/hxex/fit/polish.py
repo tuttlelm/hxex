@@ -28,9 +28,9 @@ from ..model.mixture import capped_p, cut_reading, predicted_variance
 
 def _predict(theta, b, shape_w, n_max, k, grid, cut=None, d_cap=None):
     """Predictions ``(M, B)`` of every measurement from its row of ``theta = [log_A, n_raw,
-    logit_p]`` (``(M, 3K)``); ``b`` is ``(B, M)``. ``cut``: ``(scan_w, scan_c)`` of the
-    per-scan cut (:func:`hxex.model.mixture.cut_reading`), or None. ``d_cap``: the position cap
-    ``(M,)`` (:func:`hxex.model.mixture.capped_p`), or None."""
+    logit_p]`` (``(M, 3K)``); ``b`` is ``(B, M)``. ``cut``: ``(scan_w, scan_c, half,
+    steepness)`` of the per-scan cut (:func:`hxex.model.mixture.cut_reading`), or None.
+    ``d_cap``: the position cap ``(M,)`` (:func:`hxex.model.mixture.capped_p`), or None."""
     n = n_max.unsqueeze(1) * torch.sigmoid(theta[:, k : 2 * k])
     p, logit_p = capped_p(n, theta[:, 2 * k :], d_cap)
     pred = predict_mixture(b, theta[:, :k], n, p, shape_w[:, :, 0], grid, logit_p)
@@ -129,7 +129,8 @@ def lm_polish(
     is_gauss = model.is_gaussian
     wgt = (_Noise(model.base_var.T, model.offset_var.T, model.floor_var.T)
            if model.follows_prediction else model.weight.T)
-    cut = None if model.scan_w is None else (model.scan_w, model.scan_c)
+    cut = (None if model.scan_w is None
+           else (model.scan_w, model.scan_c, model.cut_half, model.cut_steep))
     d_cap = model.d_cap
     pred_and_jac, loss_of = make_fns(b, shape_w, n_max, mask, obs_m, is_gauss, wgt, cut, d_cap)
     theta = theta_all

@@ -1361,6 +1361,12 @@ Planned, not built:
        digest's rate is identity (item 34). KEPT (owner, 2026-11-25): K up to the test's
        decided step through the cut, fragments included (HISTORY 453, branch `ms1-cut`);
        whether the branch merges is the owner's decision.
+       INSTRUMENT-AGNOSTIC (owner, 2026-11-25; built 2026-11-26, HISTORY 454): the
+       response's two constants were one Orbitrap's; a read now measures each scan type's
+       response from the dataset's undeuterated spectra (`hxex.io.cut_response`) and reads
+       every spectrum through its scan type's, the built-in one standing in with a warning
+       where it cannot be measured. Open: the response of a second instrument (none read yet);
+       whether the plateau below 1 on some instruments should enter the amplitude's scale.
 25. **Fragment windows per run, and a flag for an elution cut by the acquisition** (owner,
    2026-11-06: both agreed; build after the drift-gate work in `io/mzml.py` is merged). Today
    one peptide table drives every file: fragments always sum their parent's `rt_start`/`rt_end`
@@ -2768,14 +2774,11 @@ Planned, not built:
       is the field's open question.
     - **Stage C.** Per-state ladders and residue differences between the states in hxex only
       if stage B holds; not designed.
-    - **Open for the owner.** Whether the parent's set decision or the spectrum's K selects
-      the time points (set recommended: it holds the replicates); whether fragments at K = 2
-      should also be read where the parent reads one (today's rule: the precursor decides;
-      a fragment at two under a parent at one is a stray or a cut artefact, counted and
-      named, not drawn); which figure the owner wants as the reference for stage A's page
-      (the scratch `shares.pdf` is the draft: memory confirm-plot-reference); whether the
-      z-dot readings' small excess over the parent's share (mean +1.7 se in early vials)
-      needs measuring on a second dataset before stage B leans on equal shares.
+    - **Decided** (owner, 2026-11-26: the recommendations): the parent's set decision
+      selects the time points; fragments at two under a parent at one are counted and
+      named, not drawn; the scratch `shares.pdf` is the reference for stage A's page; the
+      z-dot readings' small excess over the parent's share (mean +1.7 se in early vials) is
+      measured on a second dataset before stage B leans on equal shares (stage A does not).
 
 ## Risks and open decisions
 

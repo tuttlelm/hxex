@@ -503,7 +503,8 @@ def _scaled_cuts(data: Measurements, fit: FitResult, rows: np.ndarray
         return None
     return [None if data.scan_cut[i] is None
             else ScanCut(data.scan_cut[i].weights,
-                         np.asarray(data.scan_cut[i].noise, dtype=np.float64) / fit.obs_scale[i])
+                         np.asarray(data.scan_cut[i].noise, dtype=np.float64) / fit.obs_scale[i],
+                         data.scan_cut[i].half, data.scan_cut[i].steepness)
             for i in rows]
 
 

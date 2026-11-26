@@ -1242,10 +1242,24 @@ scans and fragment ions alike), the noise each of its scans recorded and how muc
 signal each scan holds (for a peptide, from the elution of its own isotope peaks; for a
 fragment, from the elution of its whole ladder, as `find_fragment_peak` measures it). The fit
 then compares the data with what the instrument would have kept of the fitted envelope: each
-predicted peak is split over the scans, every scan loses its weak peaks as the instrument does
-(half of a peak's signal is lost at about twice the noise, almost none above 15 times the
-noise), and the scans are added up again. A dim envelope's missing heavy side is then
-expected, not read as a lower deuteration.
+predicted peak is split over the scans, every scan loses its weak peaks as the instrument does,
+and the scans are added up again. A dim envelope's missing heavy side is then expected, not
+read as a lower deuteration.
+
+How much of a peak a scan keeps depends on the peak's height against the noise that scan
+recorded, and the shape of that dependence (half of a peak's signal lost at about twice the
+noise on the Orbitrap it was first measured on, almost none above 15 times the noise) is the
+instrument's, not a constant: the deletion rule lives in the acquisition software and may
+differ between instruments, software versions and scan types. So every read measures it from
+the data: in each scan of every undeuterated spectrum, each natural-abundance peak's reading
+against its expected height (from the envelope's tallest peak in that scan, when that one is
+well above the noise), by the expected height in units of the noise, one curve per kind of
+scan (MS level, activation, resolving power). Every spectrum of that kind of scan, labelled
+ones included, is then read through its own instrument's curve. The log and `hxex info` give
+each curve (where half of a peak's signal is kept, and how steeply the loss sets in) and the
+number of readings behind it. A kind of scan without enough undeuterated readings on both
+sides of the cut, or a dataset whose undeuterated controls were not summed from such scans,
+keeps the built-in curve, and the read warns that it may not match the instrument's.
 
 On one targeted Orbitrap dataset, this halved the amount by which a c ion and the matching z
 ion fell short of their parent's deuteration (the closure): a median of 0.31 deuterons short
@@ -1272,6 +1286,9 @@ Things to know:
   alone there, and says why). Spectra of the same project read from other files (full profile,
   or no recorded noise) keep their choice of K. A fragment ion's K above 1 is reported but
   the ladder analysis takes its K = 1 mean (the average over the populations) whatever its K.
+- It needs undeuterated controls summed from the same kind of scans as the spectra fitted
+  through the cut, for the curve above (the usual undeuterated runs of a dataset; their files
+  are read like any other).
 - It needs the noise each scan recorded. Thermo raw files have it (`format = "thermo"`). An
   mzML file has it only when it was converted with ThermoRawFileParser's `-N` option, which
   writes each scan's noise. A reduced file without it is read as before, and the warning names

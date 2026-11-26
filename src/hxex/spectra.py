@@ -30,16 +30,34 @@ UNDEUT = "undeut"
 FULLDEUT = "fulldeut"
 
 
+# The instrument's per-scan cut (reduced profile; PLAN Next steps 24): the mean reading of a
+# peak whose expected height in one scan is mu times the noise the scan records is
+# mu m(mu), with m(mu) = 1 / (1 + (half / mu)^steepness). The built-in values were measured on
+# one Orbitrap's undeuterated fragments (2026-11-06; its plateau, 0.974, is a scale the fitted
+# amplitude takes up): half the signal lost at 1.88 x the noise, 97 % kept above ~15 x. A read
+# measures each scan type's own response from the dataset's undeuterated spectra
+# (:mod:`hxex.io.cut_response`) and keeps these only where it cannot.
+CUT_HALF = 1.88
+CUT_STEEPNESS = 2.14
+
+
 @dataclass(frozen=True)
 class ScanRecord:
     """The scans summed into a spectrum, as the instrument's per-scan cut needs them (PLAN Next
     steps 24): each scan's share of the signal, ``weights`` ``(S,)`` (summing to 1), and the noise
     each scan recorded, ``noise`` ``(S, P)``, at the m/z ``noise_mz`` ``(P,)`` across the
-    spectrum's window."""
+    spectrum's window; ``scan_type`` names the kind of scan summed (MS level, activation,
+    resolving power: the cut's response is one per scan type), and ``half`` and ``steepness``
+    are the response the cut model reads the spectrum with (the scan type's measured one,
+    :mod:`hxex.io.cut_response`; the built-in :data:`CUT_HALF` and :data:`CUT_STEEPNESS`
+    where none was measured)."""
 
     weights: np.ndarray
     noise_mz: np.ndarray
     noise: np.ndarray
+    scan_type: str = ""
+    half: float = CUT_HALF
+    steepness: float = CUT_STEEPNESS
 
     def at(self, mz: np.ndarray) -> ScanCut:
         """The record at the m/z ``mz`` of a spectrum's bins (each scan's noise interpolated
@@ -50,26 +68,33 @@ class ScanRecord:
         mz = np.where(np.isfinite(mz), mz, float(np.mean(grid)))
         at = np.stack([np.interp(mz, grid, row) for row in noise], axis=1) if len(noise) else (
             np.zeros((len(mz), 0)))
-        return ScanCut(np.asarray(self.weights, dtype=np.float64), at)
+        return ScanCut(np.asarray(self.weights, dtype=np.float64), at, float(self.half),
+                       float(self.steepness))
 
 
 @dataclass(frozen=True)
 class ScanCut:
     """What the instrument's per-scan cut needs of one picked spectrum: the share of its signal
-    in each scan summed, ``weights`` ``(S,)``, and the noise each scan recorded at each bin,
-    ``noise`` ``(bins, S)``, in the spectrum's intensity units (:class:`ScanRecord`)."""
+    in each scan summed, ``weights`` ``(S,)``, the noise each scan recorded at each bin,
+    ``noise`` ``(bins, S)``, in the spectrum's intensity units (:class:`ScanRecord`), and the
+    response the cut is read with (``half``: the expected height, in units of the scan's noise,
+    at which half of a peak's signal is kept; ``steepness``)."""
 
     weights: np.ndarray
     noise: np.ndarray
+    half: float = CUT_HALF
+    steepness: float = CUT_STEEPNESS
 
-    def scaled(self, scale: float) -> tuple[np.ndarray, np.ndarray]:
-        """``(w, log(w / sigma))`` with the noise divided by ``scale`` (the fit's units; a scan
-        with no recorded noise is never cut, one without signal never counts)."""
+    def scaled(self, scale: float) -> tuple[np.ndarray, np.ndarray, float, float]:
+        """``(w, log(w / sigma), half, steepness)`` with the noise divided by ``scale`` (the
+        fit's units; a scan with no recorded noise is never cut, one without signal never
+        counts)."""
         w = np.asarray(self.weights, dtype=np.float64)
         sigma = np.asarray(self.noise, dtype=np.float64) / scale
         with np.errstate(divide="ignore", invalid="ignore"):
             c = np.log(w)[None, :] - np.log(sigma)
-        return w, np.clip(np.nan_to_num(c, nan=-60.0, posinf=60.0, neginf=-60.0), -60.0, 60.0)
+        return (w, np.clip(np.nan_to_num(c, nan=-60.0, posinf=60.0, neginf=-60.0), -60.0, 60.0),
+                float(self.half), float(self.steepness))
 
 
 def _objects(values) -> np.ndarray:

@@ -25,8 +25,9 @@ ENGINE = ("fit", "model", "noise.py", "misfit.py", "bootstrap.py", "population_t
 # the profile fit, which no read calls). ``hxex run`` takes the stored spectra of the bundle it
 # replaces in place of a read only when this is unchanged
 READER = ("io/read.py", "io/specexport.py", "io/hxexpress.py", "io/pooled.py", "io/entries.py",
-          "io/mzml.py", "io/thermo.py", "io/drift_gate.py", "io/elution_windows.py",
-          "io/retention_search.py", "io/times.py", "io/_common.py", "io/_parallel.py",
+          "io/mzml.py", "io/thermo.py", "io/cut_response.py", "io/drift_gate.py",
+          "io/elution_windows.py", "io/retention_search.py", "io/times.py", "io/_common.py",
+          "io/_parallel.py",
           "spectra.py", "chem", "picking/config.py", "picking/pick.py", "picking/mz_check.py",
           "picking/measure.py", "picking/screen.py")
 # what decides the picking, given the read spectra and the settings (the bins, the peak

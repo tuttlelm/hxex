@@ -57,13 +57,12 @@ def cut_curves(curves: np.ndarray, cut) -> np.ndarray:
     """``curves`` (``(K, bins)``) as read through the instrument's per-scan cut ``cut`` (a
     :class:`hxex.spectra.ScanCut`; :func:`hxex.model.mixture.cut_reading`): each bin of every
     component scaled by the share of the total read there."""
-    from ..model.mixture import CUT_HALF, CUT_STEEPNESS
-
     total = np.asarray(curves, dtype=float).sum(axis=0)
-    w, c = cut.scaled(1.0)  # (S,), (bins, S): log(w / sigma) in the curves' units
+    # (S,), (bins, S): log(w / sigma) in the curves' units, and the response
+    w, c, half, steepness = cut.scaled(1.0)
     with np.errstate(divide="ignore"):
         log_mu = np.log(np.maximum(total, 1e-300))[:, None] + c
-    kept = expit(CUT_STEEPNESS * (log_mu - np.log(CUT_HALF)))
+    kept = expit(steepness * (log_mu - np.log(half)))
     share = (w[None, :] * kept).sum(axis=1)
     return np.asarray(curves, dtype=float) * share[None, :]
 

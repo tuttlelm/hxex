@@ -12547,6 +12547,41 @@ CSVs or mzML if wanted.
     3+ and 137-144 2+ at 11 s within one error at every length, no drift with length in
     either ion series), and the separation of the two positions against fragment length reads
     the states' difference residue by residue: the start of the bimodal-fragment work (next
-    item). Record:
+    item).
+
+454. **The per-scan cut's response measured from the dataset's own undeuterated spectra**
+    (2026-11-26; owner, 2026-11-25: "make the cut model instrument-agnostic"; PLAN Next steps
+    24). The cut model's response, ``m(mu) = plateau / (1 + (half / mu)^steepness)`` with
+    ``mu`` a peak's expected height over the noise its scan recorded, had two constants
+    measured on one Orbitrap's undeuterated fragments (item 308: half the signal kept at 1.88 x
+    the noise, steepness 2.14). The deletion rule is the acquisition software's and may differ
+    between instruments, versions and scan types, so a read now measures it (``hxex.io.
+    cut_response``): for every undeuterated spectrum summed from scans with a scan record, each
+    scan's reading of each natural-abundance peak against its expected height (the scan's
+    tallest envelope peak as the reference when it is at least 20 x the noise there; the
+    envelope's abundances give the others' expected heights), binned by expected height over
+    noise in 40 log bands, one set of bands per scan type (MS level, activation, resolving
+    power; collected in the read workers, merged in the main process); the curve fitted to the
+    band means (bands of at least 30 readings, weighted by their counts; at least 300 readings
+    with bands below 1 and above 4 x the noise). Each spectrum's scan record carries its scan
+    type and the response (``ScanRecord.scan_type``, ``half``, ``steepness``; ``ScanCut`` the
+    same; bundle columns ``scan_type``, ``scan_half``, ``scan_steepness``, ``cut_half``,
+    ``cut_steepness``, older bundles read as the built-in response), ``cut_reading`` takes one
+    response per measurement, and the read record's ``cut_response`` lists every scan type's
+    (``hxex info`` line "cut response"; a measured curve logged, the built-in one standing in
+    as a warning naming the reason: too few readings, no band on one side of the cut, or no
+    undeuterated spectra of that scan type). A labelled LC-MS file has no undeuterated spectra
+    of its own, so the response is the dataset's by scan type, not the file's. The reader
+    fingerprint changes (``io/cut_response.py``): every bundle with scan records reads again
+    once. A scan's reading is taken within 10 ppm of the peak's predicted m/z (the picking
+    window is wider than a scan's peak and in a crowded scan holds other ions' peaks: with it
+    the first version's fits ran to their bounds on both real datasets) and a reading above
+    2.5 is left out as another ion's. Measured on the private targeted dataset (the
+    instrument of item 308): MS1 half 1.81 x the noise, steepness 3.2 (7,186 readings of 36
+    spectra); ETD MS2 and MS3 1.53 / 3.0; the EThcD channels 1.37-1.39 / 3.0-3.2 with a
+    plateau of 1.4 (the heavier positions read above the natural shape there: the ion-type
+    mixture of item 316, not the cut; the plateau is a scale the amplitude takes up). On the
+    Orbitrap digest (another instrument): MS1 half 1.37, steepness 2.37 (86,460 readings of
+    924 spectra), a quarter below the built-in 1.88: the case the measurement is for. Record:
     hxex_private/analysis_examples/ms1_cut (README "Step 2 evaluation" and "Known-K
     simulation", `step2/`, `sim/`, `scripts/simulate_k.py`).

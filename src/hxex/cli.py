@@ -2181,6 +2181,8 @@ def cmd_info(args) -> int:
              else "order: the times only order the points"),
             *([("profile", _reduced_profile_info(source))]
               if _reduced_profile_info(source) else []),
+            *([("cut response", _cut_response_info(source))]
+              if _cut_response_info(source) else []),
             *([("m/z calibration", _mz_calibration_info(source["mz_calibration"]))]
               if source.get("mz_calibration") else []),
             *([("elution peaks", _find_peak_info(source["find_peak"]))]
@@ -2307,6 +2309,19 @@ def _find_peak_info(record) -> str | None:
     left = len(runs) - len(own)
     return text + (f"; {left} with too few clear peaks searched at the table's times"
                    if left and own else "")
+
+
+def _cut_response_info(source) -> str | None:
+    """``hxex info``'s line on the per-scan cut's response by scan type (the read record's
+    ``cut_response``; none: no spectrum fitted through the cut, or a read before it was
+    measured)."""
+    from .io.cut_response import responses_text
+
+    records = (source or {}).get("cut_response")
+    if not records:
+        return None
+    text = responses_text(records)
+    return None if text is None else text.split(": ", 1)[1]
 
 
 def _reduced_profile_info(source) -> str | None:

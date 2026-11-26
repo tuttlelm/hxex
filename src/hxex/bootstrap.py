@@ -427,7 +427,8 @@ def bootstrap(
                           files=data.files()).scaled(scale)
     # the per-scan cut in the scaled units (None: no measurement has one)
     cut = None if data.scan_cut is None or not data.cut.any() else [
-        None if c is None else ScanCut(c.weights, np.asarray(c.noise, float) / scale[i])
+        None if c is None else ScanCut(c.weights, np.asarray(c.noise, float) / scale[i],
+                                       c.half, c.steepness)
         for i, c in enumerate(data.scan_cut)]
     # a measurement whose own fit failed (non-finite loss, placeholder parameters) is not resampled
     fit_ok = np.array([np.isfinite(fit.fits[int(k)].nll[i]) for i, k in enumerate(fit.selected_K)])
@@ -606,8 +607,8 @@ def _curve_band(data, fit, ref, groups, draw_a, draw_n, draw_p, ok, config, back
                 parts = np.nan_to_num(a, nan=0.0)[None] * comp  # (B, M, K)
                 if batch.scan_w is not None:  # each bin scaled by the share read through the cut
                     total = parts.sum(axis=2)
-                    read = cut_reading(backend.tensor(total), batch.scan_w,
-                                       batch.scan_c).detach().cpu().numpy()
+                    read = cut_reading(backend.tensor(total), batch.scan_w, batch.scan_c,
+                                       batch.cut_half, batch.cut_steep).detach().cpu().numpy()
                     parts = parts * (read / np.maximum(total, 1e-30))[:, :, None]
                 curves[it][:, good] = parts.sum(axis=2)[:, good]
                 parts_all[it][:, good] = parts[:, good]
