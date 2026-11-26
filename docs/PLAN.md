@@ -2703,6 +2703,80 @@ Planned, not built:
        fit reuse are per file, and `hxex check` names each file's route. Built check: see
        HISTORY.
 
+44. **Fragment ions with two populations: the precursor's shares and the separation ladder**
+    (owner, 2026-11-25: "worth pursuing"; design note, nothing built). The field has not
+    settled how a bimodal fragment enters residue-level uptake, so fragments were held at
+    K = 1 (HISTORY 308) and the ladder analysis takes every fragment's K = 1 mean whatever its
+    K (`analysis/fragments.py`, `fit.fits[1].means`). With K > 1 through the cut kept (item
+    24 step 2, HISTORY 453) fragments read their populations, and the private targeted
+    dataset's 4 s and 11 s vials are bimodal (owner).
+    - **The physics.** Every fragment of a precursor comes from the same isolated molecules,
+      so the populations enter every fragment with the precursor's shares; a fragment reads
+      them apart only where the states differ within its residues (a short fragment at K = 1
+      beside a long one at K = 2 is expected). The K = 1 mean of a mixture is the
+      share-weighted mean (the lever rule), so today's mean ladder is the population average
+      of the residue uptake: correct as an average, blind to the states. The shares could
+      depart from the precursor's through the isolation window clipping a population (not
+      with a window over the whole deuterium range), state-dependent fragmentation (top-down,
+      not digested peptides), or the hydrogen-transfer ion types (HISTORY 316, 318: a yield
+      that depends on whether the moved hydrogen is D would drift the share with length, in
+      opposite directions in the c-1 and z-dot series).
+    - **Measured** (2026-11-25, scratch; hxex_private/analysis_examples/ms1_cut, README
+      "Fragments at two populations", `shares/`): on the targeted dataset with the lift, 54
+      precursor-vials whose MS1 parent reads two, 161 fragment readings at two. Where the
+      parent's share is well determined and the vial early, the fragments' shares differ from
+      the parent's by a median 0.5 combined bootstrap se (16 % beyond 2 se; c-1 11 %, z-dot
+      23 %, the z-dot readings a little above the parent's on average); the clearest
+      precursors (134-144 3+ and 137-144 2+ at 11 s) within one se at every length 3-10 in
+      both ion series, slopes with length indistinguishable from zero; no opposite c-1 /
+      z-dot drift. The separation of the two positions against fragment length rises from
+      1.1 D at c3 to the parent's 6.4 D at c10 in near-even steps (134-144: the states differ
+      at nearly every residue), and from 2.2 D at length 3-4 to the parent's 4.0 D at length 7
+      (137-144: residues 5-7).
+    - **Stage A (to build; the analysis stage, `[analysis.fragments]`, no new setting).** For
+      every precursor (parent, precursor charge, run, sample) and time point whose MS1 parent
+      (or, without an MS1 row, its M ion) reads two populations by its set decision
+      (`set_test_K` 2; the spectrum's K where no set), a table `fragment_populations.csv`:
+      one row per fragment spectrum of that precursor and time point, with the parent's share
+      of the high population and its two positions (bootstrap errors), the fragment's K, its
+      share and positions with errors where K = 2, the share's difference from the parent's in
+      combined se, and the separation of its positions; MS2 and MS3 channels as separate series
+      (they are not replicates, HISTORY 316). A figure `fragment_populations_{parent}_z{charge}`
+      (catalogue kind `fragment_populations`, group fragments, needs `[analysis.fragments]` and
+      results fitted at K > 1 through the cut), one page per precursor and time point, two
+      panels: the fragments' share of the high population against fragment length, one series
+      per ion type, condition and fragment charge (a mark for fragments read as one), the
+      parent's share as a line with its error band; and the separation against length with the
+      parent's separation as a line (±1 se from the bootstrap of both positions). Residue
+      numbers on the length axis as the ladder figures put them (numbers over letters, item
+      41's style). The mean ladder, the rates, the closure and the coverage figure are
+      unchanged; the window's fragments tab unchanged. A fragment whose share differs from the
+      parent's by more than 3 combined se gets a note in the table (`share_off`), no flag and
+      no filter: the readings are the precursor's populations or they are a stray, and
+      item 34's claims decide the latter.
+    - **Stage B (scratch first).** A joint model per precursor and time point: one share, two
+      position ladders monotone non-decreasing in length (each residue's uptake at or above
+      0 in each state), closure per state against the parent (c and z of one cut sum to the
+      parent in each state), fitted to every fragment spectrum of the precursor at once with
+      the per-bin noise and the cut; the K = 1 mean ladder recovered as the share-weighted
+      sum. The identity of "the low component" across lengths is fixed by the share where the
+      shares differ (the component with the minor share is the same state in every fragment)
+      and by position where they do not, with the monotone ladders as the constraint. Tested
+      on the 11 s precursors against stage A's per-fragment readings and on simulated
+      bimodal ladders (two states differing over a known stretch; the item 24 step 2
+      simulator's scans). It decides whether per-state residue uptake is identifiable, which
+      is the field's open question.
+    - **Stage C.** Per-state ladders and residue differences between the states in hxex only
+      if stage B holds; not designed.
+    - **Open for the owner.** Whether the parent's set decision or the spectrum's K selects
+      the time points (set recommended: it holds the replicates); whether fragments at K = 2
+      should also be read where the parent reads one (today's rule: the precursor decides;
+      a fragment at two under a parent at one is a stray or a cut artefact, counted and
+      named, not drawn); which figure the owner wants as the reference for stage A's page
+      (the scratch `shares.pdf` is the draft: memory confirm-plot-reference); whether the
+      z-dot readings' small excess over the parent's share (mean +1.7 se in early vials)
+      needs measuring on a second dataset before stage B leans on equal shares.
+
 ## Risks and open decisions
 
 - **Back-exchange correction of fragment ions.** Fragment series are not corrected for now
