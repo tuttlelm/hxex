@@ -292,15 +292,20 @@ class ReviewPanel(QGroupBox):
         fit_k = {int(results.fit.selected_K[i]) for i in self.rows}
         self.k.addItem("the fit's choice" + (f" (K={next(iter(fit_k))})" if len(fit_k) == 1
                                              else ""), None)
-        # a spectrum fitted through the instrument's per-scan cut is fitted at K = 1 only
-        # (PLAN Next steps 24): K = 1 alone is offered, and the item says why
-        through = sum(bool(results.fit.cut[i]) for i in self.rows)
+        # a spectrum fitted through the instrument's per-scan cut is fitted up to the K the
+        # cut allows (K = 1 unless the population test's null is drawn through the cut; PLAN
+        # Next steps 24): the K up to it are offered, and the item says why
+        cut_rows = [i for i in self.rows if results.fit.cut[i]]
+        through = len(cut_rows)
+        limit = min(int(results.fit.cut_k_max[i]) for i in cut_rows) if cut_rows else None
         for k in results.fit.config.k_values:
-            if through and k > 1:
+            if through and k > limit:
                 continue
-            self.k.addItem(f"K={k}" + (" (the only K through the per-scan cut)"
-                                       if through and k == 1 else ""), int(k))
+            self.k.addItem(f"K={k}" + ((" (the only K through the per-scan cut)" if limit == 1
+                                        else " (the highest K through the per-scan cut)")
+                                       if through and k == limit else ""), int(k))
         self.k.setToolTip(tip(CUT_K_TIP.format(
+            limit=limit,
             which="this spectrum is" if len(self.rows) == 1 else (
                 "these spectra are" if through == len(self.rows)
                 else f"{through} of these spectra are")))
@@ -540,10 +545,10 @@ class ReviewPanel(QGroupBox):
 # box clears it, as the row then says something: the notes rule)
 BUNDLE_NOTE = "from the run's review layer (one set from Python, or carried over by a rerun)"
 # the K box's tooltip when a spectrum shown was fitted through the per-scan cut
-CUT_K_TIP = ("K = 1 only: {which} fitted through the instrument's per-scan cut (a reduced-"
-             "profile file that records its scans' noise; [input.scans] scan_cut), and a fit "
-             "through the cut cannot be compared with one at K above 1 that ignores it. A "
-             "review_K above 1 in the review table is ignored for such spectra.")
+CUT_K_TIP = ("K up to {limit} only: {which} fitted through the instrument's per-scan cut (a "
+             "reduced-profile file that records its scans' noise; [input.scans] scan_cut), and "
+             "a fit through the cut cannot be compared with one that ignores it. A review_K "
+             "above {limit} in the review table is ignored for such spectra.")
 # the message line when results are open without their project file
 RESULTS_ONLY = ("these results were opened on their own: open their project file to record "
                 "decisions")

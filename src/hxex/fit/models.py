@@ -41,6 +41,7 @@ def fit_models(
     required_k: np.ndarray | None = None,
     warm: dict[int, Start] | None = None,
     previous: FitResult | None = None,
+    cut_k_max: int = 1,
 ) -> FitResult:
     """Fit K = ``config.k_min`` to ``config.k_max`` populations to every measurement in parallel
     and select K per measurement by BIC or AIC.
@@ -174,10 +175,10 @@ def fit_models(
                          k, int(more.sum()))
                 passed = passed | more
             rows = np.flatnonzero(passed)
-        if k > 1 and data.cut[rows].any():  # fitted through the per-scan cut: K = 1 only
+        if k > cut_k_max and data.cut[rows].any():  # fitted through the per-scan cut
             cut = data.cut[rows]
             log.info("K=%d not fitted for %d measurement(s) fitted through the instrument's "
-                     "per-scan cut (K = 1 only)", k, int(cut.sum()))
+                     "per-scan cut (K up to %d only)", k, int(cut.sum()), cut_k_max)
             rows = rows[~cut]
         if k > 1:  # at most one deuteron: a mixture of such is one population (Low 57)
             single = np.asarray(data.n_max, dtype=np.float64)[rows] < 2.0
@@ -253,6 +254,7 @@ def fit_models(
         k_values=k_values, fits=fits, selected_K=selected, score=score, obs_scale=scale,
         sample_size=sizes, n_max=data.n_max, noise_kind=np.array(prep.noise_kind, dtype=str),
         noise_estimate=estimate, noise_curve=curve, cut=data.cut.copy(),
+        cut_k_max=np.full(m, int(cut_k_max), dtype=np.int64),
     )
 
 

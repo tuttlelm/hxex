@@ -1910,7 +1910,8 @@ _COMMENTS: dict[str, str] = {
                                        " beside the peak, reduced profile scans add no noise)",
     "input.scans.scan_cut": "record each scan's noise and share of the signal and fit every "
                             "spectrum of the file (peptides and fragment ions) through the "
-                            "instrument's per-scan cut (K = 1 only; needs Thermo raw, or mzML "
+                            "instrument's per-scan cut (K = 1 only, unless the population "
+                            "test decides more with simulated nulls; needs Thermo raw, or mzML "
                             "converted with -N); \"auto\": for the files whose profile scans "
                             "are reduced and record their noise",
     "input.scans.peak_search": "s either side of a peptide's rt (moved by the run's own offset "

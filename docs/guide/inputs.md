@@ -1258,14 +1258,20 @@ while the brightest spectra, where nothing is cut, kept their values.
 
 Things to know:
 
-- Every spectrum of such a file is fitted with one population (K = 1): a fit through the
-  cut cannot be compared fairly with a two-population fit that ignores it. So these spectra
-  get no population test of their own, a set of them alone is not tested (`set_test_K` 0 in
-  the analysis tables, the residue tiers untested), and a review K above 1 for one of them is
-  ignored with a warning (the window's review panel offers K = 1 alone there, and says why).
-  Spectra of the same project read from other files (full profile, or no recorded noise) keep
-  their choice of K. A later step may lift this once the population test's null can be drawn
-  through the cut.
+- More than one population is fitted through the cut only when the population test decides
+  it: with `[run.population_test]` on with simulated nulls (the default null), the spectra of
+  such a file are fitted up to the step the test decides, and each spectrum's null copies are
+  drawn through its own cut and fitted the same way, so the comparison is fair. On simulated
+  spectra of known content this found a dim or minor second population where a fit that
+  ignores the cut misses it or places it too low, and read none into spectra of one population.
+  Without the test, or with its quick chi-square look, these spectra are fitted with one
+  population (K = 1): a fit through the cut cannot be compared fairly with a two-population fit
+  that ignores it. Then they get no population test of their own, a set of them alone is not
+  tested (`set_test_K` 0 in the analysis tables, the residue tiers untested), and a review K
+  above the fitted K is ignored with a warning (the window's review panel offers the fitted K
+  alone there, and says why). Spectra of the same project read from other files (full profile,
+  or no recorded noise) keep their choice of K. A fragment ion's K above 1 is reported but
+  the ladder analysis takes its K = 1 mean (the average over the populations) whatever its K.
 - It needs the noise each scan recorded. Thermo raw files have it (`format = "thermo"`). An
   mzML file has it only when it was converted with ThermoRawFileParser's `-N` option, which
   writes each scan's noise. A reduced file without it is read as before, and the warning names

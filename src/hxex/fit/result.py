@@ -60,9 +60,10 @@ class FitResult:
     not given): the controls of a series are the measurements with a role. ``noise_curve`` is
     the per-bin noise the fit used (``estimate='controls'``; :class:`hxex.noise.ControlsNoise`),
     None otherwise. ``cut`` says which measurements were fitted through the instrument's
-    per-scan cut (:attr:`hxex.fit.Measurements.cut`): those are fitted at K = 1 only (PLAN Next
-    steps 24), so no review can choose a K above 1 for them (all False when not given, or in a
-    bundle written before 2026-11-25).
+    per-scan cut (:attr:`hxex.fit.Measurements.cut`), and ``cut_k_max`` the highest K fitted
+    through it (per measurement; 1, the K = 1 only rule of PLAN Next steps 24, unless the
+    population test's null is drawn through the cut), so no review can choose a K above it for
+    them (``cut`` all False when not given, or in a bundle written before 2026-11-25).
     """
 
     config: FitConfig
@@ -80,7 +81,8 @@ class FitResult:
     noise_estimate: NoiseEstimate | None = None  # set when the noise was estimated
     role: np.ndarray | None = None
     noise_curve: ControlsNoise | None = None
-    cut: np.ndarray | None = None  # fitted through the per-scan cut (K = 1 only)
+    cut: np.ndarray | None = None  # fitted through the per-scan cut
+    cut_k_max: np.ndarray | None = None  # the highest K fitted through the cut (1: K = 1 only)
 
     def __post_init__(self):
         if self.role is None:  # built without roles: time points only
@@ -91,6 +93,10 @@ class FitResult:
             object.__setattr__(self, "cut", np.zeros(len(self.spectrum_id), dtype=bool))
         else:
             object.__setattr__(self, "cut", np.asarray(self.cut, dtype=bool))
+        if self.cut_k_max is None:
+            object.__setattr__(self, "cut_k_max", np.ones(len(self.spectrum_id), dtype=np.int64))
+        else:
+            object.__setattr__(self, "cut_k_max", np.asarray(self.cut_k_max, dtype=np.int64))
 
     def __len__(self) -> int:
         return len(self.selected_K)
@@ -141,7 +147,7 @@ class FitResult:
             selected_K=cat("selected_K"),
             score=cat("score"), obs_scale=cat("obs_scale"), sample_size=cat("sample_size"),
             n_max=cat("n_max"), noise_kind=cat("noise_kind"), noise_estimate=estimate,
-            noise_curve=first.noise_curve, cut=cat("cut"),
+            noise_curve=first.noise_curve, cut=cat("cut"), cut_k_max=cat("cut_k_max"),
         )
 
     def select(self, rows) -> FitResult:
@@ -164,6 +170,7 @@ class FitResult:
             score=self.score[rows], obs_scale=self.obs_scale[rows],
             sample_size=self.sample_size[rows], n_max=self.n_max[rows],
             noise_kind=self.noise_kind[rows], noise_estimate=estimate, cut=self.cut[rows],
+            cut_k_max=self.cut_k_max[rows],
         )
 
     def fitted(self, k: int) -> np.ndarray:

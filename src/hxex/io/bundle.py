@@ -212,6 +212,7 @@ def _fit_tables(fit: FitResult) -> dict[str, pa.Table]:
         "n_max": pa.array(np.asarray(fit.n_max, dtype=np.float64)),
         "noise_kind": _str(fit.noise_kind),
         "cut": pa.array(np.asarray(fit.cut, dtype=bool)),
+        "cut_k_max": pa.array(np.asarray(fit.cut_k_max, dtype=np.int64)),
         "score": _ragged(_rows(fit.score), pa.float64()),
     })}
     rows: dict[str, list] = {k: [] for k in (
@@ -1234,15 +1235,16 @@ class ReviewTable:
         choice of a K the run tries but the screen skipped for that spectrum raises ValueError,
         or with ``unfitted="keep"`` leaves the fit's K until it is fitted (:meth:`unfitted`;
         ``hxex run`` fits it). A K the run never tried always raises. A K above 1 chosen for a
-        spectrum fitted through the instrument's per-scan cut (:attr:`FitResult.cut`: K = 1
-        only) is ignored (the review table read warns about it)."""
+        spectrum fitted through the instrument's per-scan cut above the K fitted through it
+        (:attr:`FitResult.cut`, :attr:`FitResult.cut_k_max`) is ignored (the review table read
+        warns about it)."""
         out = fit.selected_K.copy()
         index = {str(s): i for i, s in enumerate(fit.spectrum_id)}
         for sid, k, stale in zip(self.spectrum_id, self.k_override, self.stale, strict=True):
             if k and not stale:
                 if int(k) not in fit.k_values:
                     raise ValueError(f"{sid}: K = {int(k)} was not fitted (tried {fit.k_values})")
-                if int(k) > 1 and fit.cut[index[str(sid)]]:
+                if fit.cut[index[str(sid)]] and int(k) > fit.cut_k_max[index[str(sid)]]:
                     continue
                 if unfitted == "keep" and not fit.fitted(int(k))[index[str(sid)]]:
                     continue
@@ -1252,16 +1254,16 @@ class ReviewTable:
 
     def unfitted(self, fit: FitResult) -> dict[str, int]:
         """The current choices of a K the run tries that the screen skipped for that spectrum
-        (spectrum id -> K): ``hxex run`` fits them. A choice above 1 for a spectrum fitted
-        through the per-scan cut is not one (it is never fitted: :meth:`effective_K` ignores
-        it)."""
+        (spectrum id -> K): ``hxex run`` fits them. A choice above the K fitted through the
+        per-scan cut for a spectrum read through it is not one (it is never fitted:
+        :meth:`effective_K` ignores it)."""
         index = {str(s): i for i, s in enumerate(fit.spectrum_id)}
         return {str(sid): int(k)
                 for sid, k, stale in zip(self.spectrum_id, self.k_override, self.stale,
                                          strict=True)
                 if k and not stale and int(k) in fit.k_values and str(sid) in index
                 and not fit.fitted(int(k))[index[str(sid)]]
-                and not (int(k) > 1 and fit.cut[index[str(sid)]])}
+                and not (fit.cut[index[str(sid)]] and int(k) > fit.cut_k_max[index[str(sid)]])}
 
     def status_of(self, fit: FitResult) -> np.ndarray:
         """``accepted``, ``rejected`` or ``unreviewed`` for every measurement (a stale entry
@@ -1475,6 +1477,8 @@ class Bundle:
                              else ControlsNoise.from_dict(self.manifest["noise_curve"])),
                 cut=(np.asarray(_col(t, "cut"), dtype=bool) if "cut" in t.column_names
                      else None),  # absent before 2026-11-25: nothing fitted through a cut
+                cut_k_max=(np.asarray(_col(t, "cut_k_max"), dtype=np.int64)
+                           if "cut_k_max" in t.column_names else None),
             )
             assert m == len(self._cache["fit"])
         return self._cache["fit"]

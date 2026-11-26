@@ -283,6 +283,9 @@ spread about their typical shape), plus the bin-by-bin leftover they show beyond
 "chance" includes what a real one-population envelope does beyond its noise ([The shape
 misfit](noise-model.md#the-shape-misfit-and-the-population-test)); the replicates of one ion
 draw that misfit together by the share the controls' replicates have in common.
+A spectrum fitted through the instrument's per-scan cut (see [Fitting through the
+cut](inputs.md#fitting-through-the-cut)) has its copies drawn through its own cut and fitted
+the same way.
 
 **The chance: the p-value.** *T* is compared with a gamma distribution of that mean and
 variance (shape *μ*²/*σ*², scale *σ*²/*μ*): *p* is the share of that distribution at or above

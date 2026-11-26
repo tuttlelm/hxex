@@ -92,6 +92,7 @@ from .population_test import (
     PopulationTest,
     PopulationTestConfig,
     check_fit_config,
+    decided_steps,
     population_test,
 )
 from .quality import QualityConfig, QualityFlags, assess_quality, injection_keys
@@ -904,7 +905,8 @@ def _fit_part(
                     if chosen else None)
         part = fit_models(sub, config.fit, progress=_FitSpan(progress, a, mid, config.fit, sub),
                           cancel=cancel,
-                          test_screen=testing, noise_curve=noise_curve, required_k=required)
+                          test_screen=testing, noise_curve=noise_curve, required_k=required,
+                          cut_k_max=_cut_k_max(config))
         if testing:
             start_stage(progress, f"population test (self){chunk}", mid, b)
             test = population_test(sub, part, config.population_test,
@@ -1200,7 +1202,7 @@ def _unfitted_choices(fit: FitResult, chosen: Mapping[str, int]) -> np.ndarray:
     need = np.zeros(len(fit), dtype=np.int64)
     for sid, k in chosen.items():
         i = index.get(str(sid))
-        if i is None or not k or k not in fit.fits or (k > 1 and fit.cut[i]):
+        if i is None or not k or k not in fit.fits or (fit.cut[i] and k > fit.cut_k_max[i]):
             continue
         if any(not fit.fitted(j)[i] for j in fit.k_values if 1 < j <= k):
             need[i] = int(k)
@@ -1222,7 +1224,8 @@ def _fit_chosen(config: RunConfig, data: Measurements, fit: FitResult,
              "for (their %d series fitted again without the screen)", int((need > 0).sum()),
              len(np.unique(fit.data_id[rows])))
     sub = dataclasses.replace(config.fit, screen=False, k_max=int(need.max()))
-    refit = fit_models(data.select(rows), sub, cancel=cancel, noise_curve=fit.noise_curve)
+    refit = fit_models(data.select(rows), sub, cancel=cancel, noise_curve=fit.noise_curve,
+                       cut_k_max=int(fit.cut_k_max.max()) if len(fit) else 1)
     fits, score = dict(fit.fits), fit.score.copy()
     for k in fit.k_values:
         if k < 2 or k > need.max():
@@ -1246,6 +1249,17 @@ def _criterion_K(fit: FitResult) -> np.ndarray:
     whatever a population test made of it since."""
     chosen = [fit.k_values.index(k) for k in fit.config.k_values]
     return np.asarray(fit.config.k_values)[np.argmin(fit.score[:, chosen], axis=1)]
+
+
+def _cut_k_max(config: RunConfig) -> int:
+    """The highest K fitted for a measurement read through the instrument's per-scan cut: 1
+    (the K = 1 only rule of HISTORY 308) unless the population test decides the steps above
+    it with simulated nulls, which are drawn through the cut (PLAN Next steps 24 step 2):
+    then the highest K it decides (the chi-square reference does not know the cut)."""
+    test = config.population_test
+    if test is None or test.null != "simulated":
+        return 1
+    return decided_steps(test, tuple(range(1, config.fit.k_max))) + 1
 
 
 def _test_screened(data: Measurements, fit: FitResult, chosen: Mapping[str, int],
@@ -1281,7 +1295,8 @@ def _test_screened(data: Measurements, fit: FitResult, chosen: Mapping[str, int]
              len(np.unique(fit.data_id[rows])))
     refit = fit_models(data.select(rows), fit.config, test_screen=True, cancel=cancel,
                        noise_curve=fit.noise_curve,
-                       required_k=required[rows] if required.any() else None)
+                       required_k=required[rows] if required.any() else None,
+                       cut_k_max=int(fit.cut_k_max.max()) if len(fit) else 1)
     others = np.setdiff1d(np.arange(len(fit)), rows)
     if not len(others):
         return refit
@@ -1318,7 +1333,7 @@ def _extended_fit(data: Measurements, config: RunConfig, fit: FitResult, progres
                      plan.lo + (plan.hi - plan.lo) * plan.edges[j + 1])
         parts.append(fit_models(sub, config.fit, progress=span, cancel=cancel,
                                 test_screen=testing, noise_curve=fit.noise_curve,
-                                previous=fit.select(rows)))
+                                previous=fit.select(rows), cut_k_max=_cut_k_max(config)))
     merged = parts[0] if len(parts) == 1 else FitResult.merge(parts, plan.chunks)
     return merged, plan.record
 

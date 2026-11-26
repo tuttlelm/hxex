@@ -346,12 +346,13 @@ def apply_review_table(results, sheet: ReviewSheet | None, *, unfitted: str = "r
     # a K above 1 for a spectrum fitted through the instrument's per-scan cut (K = 1 only, PLAN
     # Next steps 24): warned about and ignored (the row's status and note still count)
     through = [sid for sid, k in zip(sheet.spectrum_id, sheet.k, strict=True)
-               if k > 1 and sid in index and fit.cut[index[sid]]]
+               if sid in index and fit.cut[index[sid]] and k > fit.cut_k_max[index[sid]]]
     if through:
-        log.warning("the review table %s chooses K above 1 for %d spectra fitted through the "
-                    "instrument's per-scan cut, which are fitted at K = 1 only (for example "
+        limit = int(fit.cut_k_max[index[through[0]]])
+        log.warning("the review table %s chooses K above %d for %d spectra fitted through the "
+                    "instrument's per-scan cut, which are fitted up to K = %d only (for example "
                     "%s): that choice is ignored (their status and note still count)",
-                    sheet.path, len(through), ", ".join(through[:3]))
+                    sheet.path, limit, len(through), limit, ", ".join(through[:3]))
         through = set(through)
         sheet = replace(sheet, k=tuple(0 if sid in through else k for sid, k in
                                        zip(sheet.spectrum_id, sheet.k, strict=True)))

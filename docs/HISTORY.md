@@ -12502,3 +12502,51 @@ CSVs or mzML if wanted.
     `precursor_off` 177 -> 178 (bright parents, as expected), `poor_fit` on the parents 14 ->
     8. The review table's 5 chosen K on MS1 parents are warned and ignored ("5 with a chosen
     K, 2 with a note only"). Record: hxex_private/analysis_examples/ms1_cut (README).
+
+453. **K > 1 through the per-scan cut, with the null drawn through the cut: evaluated on
+    real data, then on simulated spectra of known K, and kept** (2026-11-25; PLAN Next steps 24 step
+    2). Scratch code on the `ms1-cut` branch (a patch beside the record): the K = 1 only rule
+    for measurements with a record lifted to the highest step the population test decides with
+    simulated nulls, the null draws passed through the spectrum's own cut and refitted with the
+    record. Real data first. The Orbitrap digest (`k_max` 2, the test on): fully deuterated
+    controls read as two 20.4 % (criterion 31 %), undeuterated 24.3 %, labelled 20.1 %, against
+    0 % at K = 1 only, 22.2 / 17.1 / 18.0 % without any cut on those spectra (main's code, the
+    same test) and the Q-TOF datasets' 4-9 %; the test at 35-38 % below p = 0.01 on the controls
+    through the cut or not; the selected-K centroids scatter more through the cut (labelled
+    replicate q90 0.756 D against 0.599 without the cut and 0.371 at K = 1 only). The extra
+    readings are not splits of the envelope: the minor population (share 0.19) sits 3.6-7.3 D
+    from the K = 1 mean on real peaks (none below the cut level), the other species on the
+    grid. The private targeted dataset reads its 54 two-population MS1 parents again
+    (positions within 0.1 D: the vials the owner knows to be bimodal); its fragment ions, lifted
+    with the peptides, read two in 7-14 % in every vial, the controls included (a contamination
+    floor; the ladder analysis takes the K = 1 means whatever a fragment's K).
+    Those yardsticks cannot tell a real second population from a contaminant (owner), so the
+    model was then judged on simulated spectra: a 15-residue peptide's envelope with one or two
+    binomial populations (separations 2-6 D, the high share 0.15-0.5) over 25 scans, each
+    scan's peaks read from the measured single-scan readings of one Orbitrap (its deletions and
+    counting noise; item 308's calibration data), the halves summed as the reader does and the
+    noise curve measured from them; 16 replicates of 65 cells, the test at 20 simulations. Clean
+    spectra: no one-population spectrum read as two in any arm (320 each; through the cut the
+    null is conservative, median p 0.88); through the cut the second population is found where
+    the plain fit on the same sums misses it (4.2 D apart, share 0.30, apex 6 x the noise: 75 %
+    against 6 %; 6.3 D, share 0.15, apex 24 x: 100 against 31 %) with positions within 0.2 D,
+    where the plain fit's are 0.6-2.5 D low; the ceiling (the same envelopes summed without a
+    cut) is reached from apex 12 x and 4 D apart. With a co-eluting contaminant on the grid
+    (30 % of the top, 4 bins heavier) one-population spectra read two in 42.5 % through the
+    cut, 35.0 % without it, 80 % at the ceiling: every fit that can resolve the stray reads it
+    as a population, the most sensitive most often. The cut model is right; the digest's
+    two-population controls are contamination (item 34's identity work), which the K = 1 only
+    rule hides only by hiding real populations with it. The lift is KEPT (owner, 2026-11-25):
+    a measurement with a record is fitted up to the step the population test decides with
+    simulated nulls (``fit_models(cut_k_max=)``, ``FitResult.cut_k_max``; the null copies
+    drawn through the spectrum's own cut), and at K = 1 without the test or with its chi-square
+    look; a review K above the fitted K is ignored with a warning as before; the fragment
+    ladder analysis takes the K = 1 means whatever a fragment's K. The branch stays unmerged
+    (owner's rule; main keeps the fragment-only cut fits). Beside it (private record): the two
+    populations' shares read in the targeted dataset's fragments are the precursor's (134-144
+    3+ and 137-144 2+ at 11 s within one error at every length, no drift with length in
+    either ion series), and the separation of the two positions against fragment length reads
+    the states' difference residue by residue: the start of the bimodal-fragment work (next
+    item). Record:
+    hxex_private/analysis_examples/ms1_cut (README "Step 2 evaluation" and "Known-K
+    simulation", `step2/`, `sim/`, `scripts/simulate_k.py`).

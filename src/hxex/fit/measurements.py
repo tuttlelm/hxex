@@ -31,7 +31,8 @@ class Measurements:
     measurement's charge (the per-bin noise grows with it, :func:`hxex.noise.bin_variances`);
     None when not known (from plain arrays: then every measurement counts as charge 1).
     ``scan_cut`` (per measurement a :class:`ScanCut` or None; None for all: no cut) fits those
-    measurements through the instrument's per-scan cut, at K = 1 only. ``file`` is each
+    measurements through the instrument's per-scan cut, at K = 1 only unless ``fit_models``
+    is told ``cut_k_max`` (the population test's decided step). ``file`` is each
     measurement's scan file (its name; ``''``: not summed from a scan file), whose own noise
     curve the per-bin noise takes (:func:`hxex.noise.bin_noise`); None when not known.
     """
@@ -152,6 +153,7 @@ class Measurements:
         random_id: Sequence[str] | None = None,
         charge: Sequence[float] | None = None,
         file: Sequence[str] | None = None,
+        scan_cut: Sequence | None = None,
     ) -> Measurements:
         """Measurements from plain arrays (for tests and for data that did not come from the
         picker). Missing identifiers become ``m0, m1, ...``, series 0, time 0 and no role."""
@@ -173,6 +175,8 @@ class Measurements:
             random_id=None if random_id is None else np.asarray(random_id, dtype=str),
             charge=None if charge is None else np.asarray(charge, dtype=np.float64),
             file=None if file is None else np.asarray(file, dtype=str),
+            scan_cut=(None if scan_cut is None or not any(c is not None for c in scan_cut)
+                      else tuple(scan_cut)),
         )
 
     @classmethod

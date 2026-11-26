@@ -152,3 +152,50 @@ def test_spectra_below_the_scans_noise_are_flagged():
     back = _read_quality(_quality_table(q), q.config.__dict__, q.spectrum_id)
     np.testing.assert_array_equal(back.below_noise, q.below_noise)
     np.testing.assert_allclose(back.signal_to_noise, q.signal_to_noise)
+
+
+def test_k_above_one_through_the_cut_only_where_allowed_and_the_null_is_drawn_through_it(
+        monkeypatch):
+    """PLAN Next steps 24 step 2: ``fit_models(..., cut_k_max=2)`` fits K = 2 through the cut
+    (the K = 1 only rule otherwise); the population test's null then draws each spectrum from
+    its fitted curve read through its own cut and refits the draws through it."""
+    from hxex import population_test as pt
+
+    rng = np.random.default_rng(5)
+    rows = [(p, y, cut) for p in (0.3, 0.8) for y, cut in _cut_set(rng, p, 8, 3)]
+    data = Measurements.from_arrays(
+        [np.arange(len(r[1]), dtype=float) for r in rows], [r[1] for r in rows],
+        [SHAPE] * len(rows), [1.2 * SITES] * len(rows),
+        scan_cut=[r[2] for r in rows])
+    assert data.cut.all()
+    config = FitConfig(k_min=1, k_max=2, n_restarts=2)
+    k1 = fit_models(data, config)
+    assert np.all(np.isnan(k1.fits[2].nll)) and np.all(k1.cut_k_max == 1)
+    fit = fit_models(data, config, cut_k_max=2)
+    assert np.all(np.isfinite(fit.fits[2].nll)) and np.all(fit.cut_k_max == 2)
+    assert np.allclose(fit.fits[1].nll, k1.fits[1].nll)  # the K = 1 fit is the same
+    # the curve the null draws from is the cut reading of the fit, not the plain prediction
+    through = pt.scaled_prediction(data, fit, np.arange(len(data)), 1)
+    plain = pt.scaled_prediction(dataclasses.replace(data, scan_cut=None), fit,
+                                 np.arange(len(data)), 1)
+    assert all(np.all(t <= p * (1 + 1e-9)) and t.sum() < 0.98 * p.sum()
+               for t, p in zip(through, plain, strict=True))
+    # every refit of a draw carries the cut and may fit K = 2 through it
+    seen = []
+    real = pt.fit_models
+
+    def spy(sim, cfg, **kw):
+        seen.append((sim, kw.get("cut_k_max")))
+        return real(sim, cfg, **kw)
+
+    monkeypatch.setattr(pt, "fit_models", spy)
+    null = pt.simulate_null(data, fit, np.arange(len(data)), 1, 2, seed=1)
+    assert null.shape == (len(data), 2) and np.isfinite(null).all()
+    assert seen and all(sim.cut.all() and k == 2 for sim, k in seen)
+    assert all(len(sim.scan_cut[0].weights) == SCANS for sim, _ in seen)
+    # the review rule follows the K fitted through the cut
+    from hxex.io.bundle import ReviewTable
+    table = ReviewTable(spectrum_id=np.array([fit.spectrum_id[0]]), status=np.array([""]),
+                        k_override=np.array([2]), note=np.array([""]),
+                        updated=np.array([""]), stale=np.array([False]))
+    assert table.effective_K(k1)[0] == 1 and table.effective_K(fit)[0] == 2

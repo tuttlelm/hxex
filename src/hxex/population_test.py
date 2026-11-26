@@ -58,6 +58,7 @@ from .fit.screen import TOLERANCE_ABS, TOLERANCE_REL
 from .hooks import CancelHook, ProgressHook, check_cancel, report
 from .model import MixtureBatch, PaddedBatch, shape_weights
 from .noise import NoiseConfig, bin_noise
+from .spectra import ScanCut
 
 log = logging.getLogger(__name__)
 
@@ -477,18 +478,33 @@ def _quiet_fits():
 
 def scaled_prediction(data: Measurements, fit: FitResult, rows: np.ndarray, k: int
                       ) -> list[np.ndarray]:
-    """The noise-scaled fitted curve at K = k of the measurements at ``rows``."""
+    """The noise-scaled fitted curve at K = k of the measurements at ``rows`` (through the
+    instrument's per-scan cut where the measurement has one, as the fit read it)."""
     backend = fit.config.backend
     kf = fit.fits[k]
     bins = [data.bins[i] for i in rows]
+    cuts = _scaled_cuts(data, fit, rows)
     batch = PaddedBatch.from_arrays(bins, [np.zeros(len(b)) for b in bins], data.n_max[rows],
-                                    backend)
+                                    backend, cut=None if cuts is None
+                                    else [None if c is None else c.scaled(1.0) for c in cuts])
     shape_w = shape_weights([data.shapes[i] for i in rows], k, backend)
     model = MixtureBatch(batch, shape_w, backend.tensor(kf.log_A[rows]),
                          backend.tensor(kf.n_raw[rows]), backend.tensor(kf.logit_p[rows]),
                          [str(fit.noise_kind[i]) for i in rows])
     pred = model.predict().detach().cpu().numpy()
     return [pred[: len(b), j].astype(np.float64) for j, b in enumerate(bins)]
+
+
+def _scaled_cuts(data: Measurements, fit: FitResult, rows: np.ndarray
+                 ) -> list[ScanCut | None] | None:
+    """The per-scan cut of the measurements at ``rows`` in the fit's noise-scaled units (None
+    when none of them has one)."""
+    if data.scan_cut is None or not data.cut[rows].any():
+        return None
+    return [None if data.scan_cut[i] is None
+            else ScanCut(data.scan_cut[i].weights,
+                         np.asarray(data.scan_cut[i].noise, dtype=np.float64) / fit.obs_scale[i])
+            for i in rows]
 
 
 def simulate_null(
@@ -499,7 +515,11 @@ def simulate_null(
     ``rows``: data drawn from their K-population fit (noise-scaled curve plus unit Gaussian
     noise, or with per-bin noise (:attr:`FitResult.noise_curve`) each bin's own sd at the
     fitted curve, the simulations refitted with the same noise, :class:`hxex.noise.BinNoise`),
-    refitted at 1 to K + 1 with the run's fit settings (no screen). With the run's shape
+    refitted at 1 to K + 1 with the run's fit settings (no screen). A measurement fitted
+    through the instrument's per-scan cut draws from its fitted curve read through its own
+    cut (:func:`hxex.model.mixture.cut_reading`, the per-bin noise at that reading) and its
+    draws are refitted through the same cut at every K (PLAN Next steps 24 step 2), so the
+    statistic is distributed as the real fits' is. With the run's shape
     misfit measured (:attr:`hxex.noise.ControlsNoise.shape`) each draw's curve is first
     multiplied by a smooth, correlated misfit of the size the run's controls show at the
     spectrum's brightness, plus the per-bin leftover they show beyond it
@@ -529,6 +549,7 @@ def simulate_null(
     bins = [data.bins[i] for i in rows]
     shapes = [data.shapes[i] for i in rows]
     n_max = data.n_max[rows]
+    cuts = _scaled_cuts(data, fit, rows)
     sd = [np.ones(len(b)) for b in bins]  # noise sd of every bin, in the scaled units
     noise = None
     library = None
@@ -562,11 +583,13 @@ def simulate_null(
         rids = [f"null{k}.{s}:{rid}" for rid in data.random_id[rows][at]]
         sim = Measurements.from_arrays([bins[j] for j in at], [observed[j] for j in at],
                                        [shapes[j] for j in at], n_max[at], spectrum_id=ids,
-                                       random_id=rids)
+                                       random_id=rids,
+                                       scan_cut=None if cuts is None else [cuts[j] for j in at])
         try:
             with _quiet_fits():
                 res = fit_models(sim, cfg, cancel=cancel,
-                                 noise=None if noise is None else noise.select(at))
+                                 noise=None if noise is None else noise.select(at),
+                                 cut_k_max=k + 1)
         except FitError as exc:  # every refit of the draw failed: that draw is NaN, as the
             # bootstrap drops a failed resample (audit 2026-11-01 Engine 29)
             log.warning("null simulation %d at K = %d failed for %d spectra (%s): left out",

@@ -1346,6 +1346,21 @@ Planned, not built:
        flags, and the known-answer set unchanged (no cut there). If the fully deuterated rate
        does not come down, K > 1 through the cut stays off and item 34's identity work is the
        next lever. A session each; step 2 after the owner has read step 1's check.
+       EVALUATED 2026-11-25 (HISTORY pending item "K > 1 through the per-scan cut ...:
+       evaluated on real data, then on simulated spectra of known K"): the lift built as
+       designed, in scratch. On the digest the fully deuterated rate does not come down (20 %
+       through the cut, 22 % without it, the same test; 35-38 % below p = 0.01 on the controls
+       either way) and the extra readings are strays 3.6-7.3 D from the envelope; those
+       yardsticks cannot tell a real second population from a contaminant (owner). On
+       simulated spectra of known K (the measured single-scan readings, the halves and the
+       noise curve as a run makes them): no false two in any arm, the second population found
+       through the cut where the plain fit misses it (dim and minor pairs; positions within
+       0.2 D against 0.6-2.5 D low), the no-cut ceiling reached from 12 x the noise and 4 D
+       apart; with a co-eluting stray every fit that can resolve it reads it as a population
+       (through the cut 42 %, without 35 %, the ceiling 80 %). The cut model is right; the
+       digest's rate is identity (item 34). KEPT (owner, 2026-11-25): K up to the test's
+       decided step through the cut, fragments included (HISTORY 453, branch `ms1-cut`);
+       whether the branch merges is the owner's decision.
 25. **Fragment windows per run, and a flag for an elution cut by the acquisition** (owner,
    2026-11-06: both agreed; build after the drift-gate work in `io/mzml.py` is merged). Today
    one peptide table drives every file: fragments always sum their parent's `rt_start`/`rt_end`
