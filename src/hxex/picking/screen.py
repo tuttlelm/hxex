@@ -74,13 +74,17 @@ def raw_scores(mz: np.ndarray, y: np.ndarray, pred: np.ndarray, picked: np.ndarr
         return nan, nan, nan, nan
     shape = np.asarray(shape, dtype=np.float64)
     shape = shape / shape.max()
-    reach = n_deut <= n_sites + int((shape >= SHAPE_SHARE).sum()) - 1
+    # the lightest bin the envelope fills: an ion-type mixture may have nothing in its first
+    # bins (a c ion read as c-1 with weight 0 on c-1), so "below" means below that bin
+    lead = int(np.argmax(shape > 0))
+    shape = shape[lead:]
+    reach = n_deut <= lead + n_sites + int((shape >= SHAPE_SHARE).sum()) - 1
     if not reach.any():
         return nan, nan, nan, nan
     beyond = float(picked[~reach].sum() / total)
     step = STEP / charge
-    zero = n_deut == 0
-    mono = float(pred[zero][0]) if zero.any() else float(pred.min())
+    first = n_deut == lead
+    mono = float(pred[first][0]) if first.any() else float(pred.min())
     lo, hi = mono - 0.5 * step, float(pred[reach].max()) + 0.5 * step
     a, b = np.searchsorted(mz, lo, side="left"), np.searchsorted(mz, hi, side="right")
     if b - a < 2 or y[a:b].max() <= 0:
@@ -90,7 +94,7 @@ def raw_scores(mz: np.ndarray, y: np.ndarray, pred: np.ndarray, picked: np.ndarr
     base = float(np.quantile(seg, 0.25)) if sticks else float(np.median(seg))
     below = nan
     if mz[0] <= mono - 1.25 * step or (sticks and mz[0] <= mono - 0.75 * step):
-        below = _below_mono(mz, y, pred, shape, mono, step, base)
+        below = _below_mono(mz, y, pred[n_deut >= lead], shape, mono, step, base)
     floor = max(PEAK_SHARE * float(seg.max()), PEAK_BASELINE * base)
     if sticks:
         peaks = a + np.flatnonzero(seg >= floor)

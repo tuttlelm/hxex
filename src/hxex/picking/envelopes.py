@@ -192,8 +192,11 @@ def estimate_envelope(
                 raise _NoReference(n_used)
             weights = fitted / fitted.sum()
     except _NoReference as none:
-        return Envelope(config.mode, theory.weights, base, base[0], float("nan"), none.n_used,
-                        False)
+        if best is None:
+            return Envelope(config.mode, theory.weights, base, base[0], float("nan"),
+                            none.n_used, False)
+        # a later round's bins found nothing (or no positive weights): the rounds so far keep
+        # their best
     residual, weights, clusters, observed, n_used = best
     fit_shape = clusters[0] if config.mode == "mixed" else observed / observed.sum()
     return Envelope(config.mode, weights, clusters, fit_shape, residual, n_used,
@@ -215,12 +218,13 @@ def _picked_average(references, clusters, length, peptide, charge, *, modificati
     plan = plan_bins(peptide, charge, modification=modification, config=picker,
                      registry=registry, clusters=clusters)
     picked = [pick_spectrum(ref[0], ref[1], peptide, charge, modification=modification,
-                            config=picker, registry=registry, plan=plan,
+                            config=picker, registry=registry, plan=plan, screen=False,
                             **(ref[2] if len(ref) > 2 else {})).intensity for ref in references]
-    picked = [p for p in picked if p.sum() > 0]
+    # scaled over the envelope's bins: a reference with nothing in them is no reference
+    picked = [y for y in (_normalised(p, length) for p in picked) if y.sum() > 0]
     if not picked:
         return None, 0
-    return np.mean([_normalised(p, length) for p in picked], axis=0), len(picked)
+    return np.mean(picked, axis=0), len(picked)
 
 
 def _residual(model: np.ndarray, observed: np.ndarray) -> float:

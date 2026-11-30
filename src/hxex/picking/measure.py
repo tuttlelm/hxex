@@ -261,7 +261,8 @@ def choose_measure(spectra, config: PickerConfig, *, registry=None) -> PeakMeasu
         p = pick_spectrum(mz, y, key[0], key[1], modification=key[2], config=heights,
                           registry=registry, plan=plans[key],
                           resolving_power=_recorded(spectra, "resolving_power", i),
-                          resolving_power_mz=_recorded(spectra, "resolving_power_mz", i))
+                          resolving_power_mz=_recorded(spectra, "resolving_power_mz", i),
+                          screen=False)
         v, apex = np.asarray(p.intensity, dtype=np.float64), np.asarray(p.peak_mz, dtype=np.float64)
         if not len(v) or not v.max() > 0:
             continue

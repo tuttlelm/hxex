@@ -682,7 +682,7 @@ def model_spectrum(mz: np.ndarray, y: np.ndarray, peptide: str, charge: int, *,
     seed = pick_spectrum(mz, y, peptide, charge, modification=modification, config=config,
                          registry=registry, plan=plan, resolving_power=resolving_power,
                          resolving_power_mz=resolving_power_mz,
-                         measure=dataclasses.replace(measure, measure="area"))
+                         measure=dataclasses.replace(measure, measure="area"), screen=False)
     if seed.empty or not len(seed.intensity):
         return None
     moments = ion_moments(peptide, modification=modification, nterm_subtract=config.nterm_subtract,

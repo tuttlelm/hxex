@@ -791,6 +791,23 @@ def test_result_tables_name_the_fragment_and_precursor(tmp_path):
             results.binned, **{n: np.full(len(results.binned), 0.9) for n in SCREEN_SCORES}))
         removed = screening(flagged, "loose").remove
         assert not removed[ms2].any() and removed[~ms2].all()
+        # nor are its scores measured: a fragment's screens are empty (not assessed)
+        b = results.binned
+        frag_rows = np.isin(b.data_id, t["data_id"][ms2])
+        for name in SCREEN_SCORES:
+            assert np.isnan(getattr(b, name)[frag_rows]).all()
+        assert np.isfinite(b.screen_beyond_reach[~frag_rows]).any()
+        # uptake.csv names each series' ion and precursor as spectra.csv does
+        from hxex.report import uptake_table
+
+        u = uptake_table(results)
+        frag_up = u["fragment"] == "c:10"
+        assert frag_up.any() and (~frag_up).any()
+        assert set(u["ion_type"][frag_up]) == {"c"} and set(u["ms_level"][frag_up]) == {2}
+        assert set(u["precursor_charge"][frag_up]) == {20}
+        assert set(u["ms_level"][~frag_up]) == {1}
+        names = list(u)
+        assert names.index("fragment") == names.index("charge") + 1
 
 
 ETD = ("MS:1000598", "electron transfer dissociation")

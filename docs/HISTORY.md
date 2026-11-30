@@ -12181,3 +12181,41 @@ CSVs or mzML if wanted.
     (SpecExport, the controls route): the same `b1` as the 5939748 reference (31.195, 270
     controls), the same K for all 3,874 spectra and identical K = 1 means. Full suite 2,275
     passed, ruff clean, GPU parity 10 passed.
+
+456. **Fragment ions are not screened, a zero first bin is read, and uptake.csv names the
+    ion** (2026-11-30; owner: "yes", after warnings in a run of the private targeted dataset).
+    The run of the targeted dataset printed divide-by-zero warnings from the screens
+    (`screen_below_mono`) and from the ion-type envelope's misfit. Causes, measured on its
+    bundle: 297 of 1,568 series (c-1 and z-dot ions and six precursor ions of the fragment
+    scans, none an MS1 parent) take an envelope with no weight on the lightest ion type, so
+    the first bin is empty, which is right (a c ion read as c-1); `screen_below_mono` took
+    that empty bin as the monoisotopic peak (NaN in 3,424 of their 5,049 spectra, inflated in
+    others). Fragment series were already never screened (HISTORY 152), so nothing used those
+    scores. The envelope's misfit was 0/0 for 90 references whose pick had intensity only
+    beyond the envelope's bins; in three series a later round with no such reference threw
+    away the rounds before it. Should fragments be screened at all? On the same bundle
+    (17,857 fragment spectra, 6,563 kept by the fragment flag filter, HISTORY 410), the
+    scores at the loose levels mark mostly spectra that filter already leaves out (on the
+    kept ones: below the monoisotopic m/z 2.7 %, off position 0.2 %, between 0.2 %, between
+    separate 0.0 %, beyond reach 0.5 %), and those marked are no further outside the range of
+    their time neighbours than the rest (4,147 labelled K = 1 spectra; off position the one
+    hint, 2 of 7 beyond 0.5 D). The ion one hydrogen lighter that comes with many fragments
+    reads as another species below the envelope. So the screens stay with peptides. Built:
+    fragment ions (`controls.fragment_ids`: the fragment-scan targets, the precursor among
+    them, and every ion type but M) get no screen scores at all (empty, "not assessed");
+    `pick_spectrum(screen=False)` also for the picks that never use them (the envelope stage,
+    the measure choice, the profile fit's seed, the m/z offsets); the screens start at the
+    first bin the envelope fills (an MS1 parent with such an envelope is read right); a
+    reference with nothing in the envelope's bins is no reference, and a later round without
+    one keeps the best of the rounds before. And `uptake.csv` gains, after `charge`, the
+    series' scan-target columns of `spectra.csv` (`fragment`, `ion_type`, `condition`,
+    `parent_range`, `ms_level`, `preactivation`, `activation`, `precursor_mz`,
+    `precursor_charge`; one value per series), so its rows name the ion and the precursor
+    (owner). Check on the private bundle (read only): the envelope stage runs without a
+    warning; 1,560 of 1,568 series keep their weights; 82 series whose only references had
+    nothing in the envelope's bins are now labelled `theory` (they were `reference` with the
+    theory's weights); 8 series now keep their first round (equal weights, misfit 1.0)
+    instead of the theory, all 87 of their spectra `poor_envelope` and left out by the
+    fragment flag filter, so no kept value moves. The picking code changed, so every bundle
+    reads and picks again once on its next run. Tests in tests/test_screen.py,
+    tests/test_envelopes.py, tests/test_mzml.py; guide outputs.md.

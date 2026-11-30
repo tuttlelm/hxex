@@ -187,3 +187,40 @@ def test_a_contaminated_peptide_on_real_data():
     picked = pick_spectra(sp, res.settings.picker)
     below = picked.screen_below_mono
     assert np.mean(below[np.isfinite(below)] >= 0.10) > 0.5
+
+
+def test_below_mono_starts_at_the_first_bin_the_envelope_fills():
+    """An ion-type mixture with nothing on its lightest type (a c ion read as c-1, weight 0 on
+    c-1) leaves its first bin empty: below the monoisotopic m/z means below the c ion, read
+    without a warning, and a species below it is still seen."""
+    import warnings
+
+    from hxex import chem
+
+    shape, offset = chem.isotope_clusters(PEPTIDE, "c-1", nterm_subtract=0)
+    mixed = chem.mixed_clusters(shape, offset, [0.0, 1.0])
+    mod = "ion_type:c-1"
+    plan = plan_bins(PEPTIDE, Z, modification=mod, config=CFG, clusters=mixed)
+    assert plan.clusters[0][0] == 0.0
+    filled = mixed[0] / mixed[0].max()
+    pos = plan.pred_mz[1:len(filled)]
+    heights = TOP * filled[1:]
+    lo, hi = pos[0] - 3 * S, plan.pred_mz[-1] + S
+    mz = np.arange(lo, hi, lo * 4e-6)
+
+    def peaks(centres, h):
+        sigma = centres / 20000.0 / 2.3548
+        return (h * np.exp(-0.5 * ((mz[:, None] - centres) / sigma) ** 2)).sum(axis=1)
+
+    clean = 1.0 + peaks(pos, heights)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        p = pick_spectrum(mz, clean, PEPTIDE, Z, modification=mod, config=CFG, plan=plan)
+    assert p.screen[0] == 0.0
+    other = clean + peaks(pos[:4] - 2 * S, 0.6 * heights[:4])
+    q = pick_spectrum(mz, other, PEPTIDE, Z, modification=mod, config=CFG, plan=plan)
+    assert q.screen[0] > 0.10
+    # without screens the scores are not assessed
+    off = pick_spectrum(mz, other, PEPTIDE, Z, modification=mod, config=CFG, plan=plan,
+                        screen=False)
+    assert all(np.isnan(v) for v in off.screen)

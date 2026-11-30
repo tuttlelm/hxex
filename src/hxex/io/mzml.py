@@ -2872,7 +2872,7 @@ def _scans_offset(f, items, targets, windows, *, config, picker, registry,
                 mz, y, e.peptide, e.charge, modification=e.modification, config=picker,
                 registry=registry,
                 resolving_power=float(np.median(recorded)) if len(recorded) else None,
-                resolving_power_mz=r_mz)
+                resolving_power_mz=r_mz, screen=False)
             memo[known] = (None if picked.no_signal or not np.isfinite(picked.mz_offset_ppm)
                            else float(picked.mz_offset_ppm))
         if memo[known] is not None:
@@ -2972,7 +2972,8 @@ def _spectrum_offset(s: Spectrum, picker: PickerConfig, registry, plans: dict,
         picked = pick_spectrum(
             s.mz, s.intensity, e.peptide, e.charge, modification=e.modification,
             config=picker, registry=registry, plan=plans[key],
-            resolving_power=s.resolving_power, resolving_power_mz=s.resolving_power_mz)
+            resolving_power=s.resolving_power, resolving_power_mz=s.resolving_power_mz,
+            screen=False)
         measured[same] = (None if picked.no_signal or not np.isfinite(picked.mz_offset_ppm)
                           else picked.mz_offset_ppm)
     return measured[same]

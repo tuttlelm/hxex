@@ -431,6 +431,7 @@ def pick_spectrum(
     resolving_power_mz: float | None = None,
     window_shift_ppm: float = 0.0,
     measure: PeakMeasure | None = None,
+    screen: bool = True,
 ) -> PickedSpectrum:
     """Pick one spectrum (arrays of m/z and intensity; sorted by m/z if they are not).
     ``resolving_power`` and ``resolving_power_mz`` are the spectrum's recorded values, used
@@ -439,7 +440,8 @@ def pick_spectrum(
     the predicted m/z; the bins keep their predicted m/z and the peaks' offset is measured
     from it. ``measure`` is the run's choice of bin value
     (:func:`~hxex.picking.measure.choose_measure`); None: heights (``config.measure`` is
-    decided per run, not here)."""
+    decided per run, not here). ``screen`` False leaves the screens' scores NaN (fragment ions
+    are not screened)."""
     if not np.isfinite(window_shift_ppm):
         raise ValueError("window_shift_ppm must be finite")
     scale = 1.0 + float(window_shift_ppm) * 1e-6
@@ -489,9 +491,9 @@ def pick_spectrum(
 
     width, symm = envelope_shape(picked_mz, picked_y, charge, config.env_threshold)
     n_deut = np.arange(end + 1, dtype=np.int64)
-    screen = PickedSpectrum.screen
-    if plan.clusters is not None and len(picked_y):
-        screen = raw_scores(mz, intensity, picked_mz * scale, picked_y, n_deut, charge,
+    scores = PickedSpectrum.screen
+    if screen and plan.clusters is not None and len(picked_y):
+        scores = raw_scores(mz, intensity, picked_mz * scale, picked_y, n_deut, charge,
                             plan.clusters[0], plan.n_sites,
                             config.half_width(picked_mz * scale, charge, **recorded))
     return PickedSpectrum(
@@ -507,7 +509,7 @@ def pick_spectrum(
         empty=bool(picked_y.sum() == 0),
         no_signal=last < 0,
         capped=last >= 0 and last + config.zero_filling > n_last,
-        screen=screen,
+        screen=scores,
     )
 
 
@@ -551,12 +553,13 @@ def pick_spectra(
     n = len(spectra)
     off_rel, off_limit = np.full(n, np.nan), np.full(n, np.nan)
     claimed = Claims.none(n)
-    if config.off_mz_sd is not None and n:
-        from ..controls import fragment_ids
-        from ..io.mzml import fragment_series
+    from ..controls import fragment_ids
+    from ..io.mzml import fragment_series
 
-        skip = fragment_ids(spectra.modification, spectra.data_id,
-                            fragment_series(spectra.source))
+    # fragment ions: no m/z check, claims or screens (the screens' levels were set on peptides)
+    skip = fragment_ids(spectra.modification, spectra.data_id,
+                        fragment_series(spectra.source)) if n else set()
+    if config.off_mz_sd is not None and n:
         checked = series_offsets(spectra, config, registry=registry, skip=skip,
                                  clusters=clusters)
         off_rel, off_limit = checked.per_spectrum(spectra.data_id)
@@ -589,6 +592,7 @@ def pick_spectra(
             mz, y, key[0], key[1], modification=key[2], config=config, registry=registry,
             plan=plans[key], resolving_power=float(spectra.resolving_power[i]),
             resolving_power_mz=float(spectra.resolving_power_mz[i]), measure=seed,
+            screen=series not in skip,
         )
         halves = clean_halves(mz, spectra.halves(i))
         if halves is not None:
@@ -603,6 +607,8 @@ def pick_spectra(
     # the screens measure the pick (as without the fit: their limits were set on it)
     off_position = off_position_scores(binned, config, spectra.resolving_power,
                                        spectra.resolving_power_mz)
+    if skip:
+        off_position[np.isin(np.asarray(binned.data_id), list(skip))] = np.nan
     if fitted or purity_only:
         picked = _profile_fit(spectra, picked, plans, clusters, config, registry, measure,
                               progress=progress, cancel=cancel, workers=workers,

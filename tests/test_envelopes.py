@@ -99,6 +99,42 @@ def test_weights_are_recovered_from_the_reference():
     assert not empty.good and empty.n_reference == 0
 
 
+def test_a_round_whose_bins_find_nothing_keeps_the_rounds_before(monkeypatch):
+    """A later round whose bins pick nothing in a reference (or whose fitted weights are all
+    zero) no longer throws away the rounds before it: their best is kept, not the theory."""
+    import hxex.picking.envelopes as envelopes
+
+    refs = [mixture_spectrum(TRUE_WEIGHTS, 0.0)]
+    cfg = EnvelopeConfig(mode="mixed", components=3, iterations=3)
+    mod = f"ion_type:{ION}"
+    real, calls = envelopes._picked_average, []
+
+    def failing_later(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs) if len(calls) == 1 else (None, 0)
+
+    monkeypatch.setattr(envelopes, "_picked_average", failing_later)
+    e = estimate_envelope(refs, PEPTIDE, CHARGE, modification=mod, picker=PICK, config=cfg)
+    assert len(calls) == 2 and e.n_reference == 1  # the first round's: equal weights
+    np.testing.assert_allclose(e.weights, np.full(3, 1 / 3))
+    assert np.isfinite(e.residual) and e.residual > 0
+
+
+def test_a_reference_with_nothing_in_the_envelopes_bins_is_no_reference():
+    """A pick whose intensity lies only beyond the envelope's bins is not averaged in (it gave
+    0/0 in the misfit)."""
+    import hxex.picking.envelopes as envelopes
+
+    mz, y = mixture_spectrum(TRUE_WEIGHTS, 0.0)
+    plan = plan_bins(PEPTIDE, CHARGE, modification=f"ion_type:{ION}", config=PICK)
+    far = plan.pred_mz[-1]  # only the last bin, beyond a short envelope
+    keep = np.abs(mz - far) < 0.002
+    observed, n = envelopes._picked_average(
+        [(mz[keep], y[keep])], plan.clusters, 3, PEPTIDE, CHARGE,
+        modification=f"ion_type:{ION}", picker=PICK, registry=chem.DEFAULT_MODIFICATIONS)
+    assert observed is None and n == 0
+
+
 def series(spectra_by_time, data_id=0, sample="S"):
     """Spectra of one series; a time of 0 makes an undeuterated control (the role, no time)."""
     entry = PeptideEntry("", sample, PEPTIDE, "0001-0010", 1, 10, CHARGE, f"ion_type:{ION}")

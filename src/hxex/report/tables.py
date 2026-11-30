@@ -572,8 +572,10 @@ def uptake_table(results: Results, data_ids=None) -> dict[str, np.ndarray]:
     (back-exchange corrected for a series the controls correct, as measured for the others),
     ``mean_se`` (``replicate_sd / sqrt(n_replicates)``) and ``replicate_sd`` (both NaN with one
     replicate), ``fD`` (``mean / n_amides``, only for a corrected series) and ``population``.
-    Spectra are the ones accepted by the reviewer or not yet reviewed. ``data_ids``: only those
-    series (one series' rows for hxex's window, without the whole run's)."""
+    For spectra read from scan files, the series' :data:`TARGET_COLUMNS` follow ``charge``
+    (its ion type, precursor and so on, as in ``spectra.csv``). Spectra are the ones accepted
+    by the reviewer or not yet reviewed. ``data_ids``: only those series (one series' rows
+    for hxex's window, without the whole run's)."""
     from ..analysis.species import _site_counts
 
     rows = None if data_ids is None else np.flatnonzero(
@@ -647,6 +649,18 @@ def uptake_table(results: Results, data_ids=None) -> dict[str, np.ndarray]:
         out[name] = out[name].astype(str)
     out["data_id"] = out["data_id"].astype(np.int64)
     out["n_replicates"] = out["n_replicates"].astype(np.int64)
+    targets = target_columns(results)  # one value per series: its first spectrum's
+    if targets:
+        first = {}
+        for i, d in enumerate(np.asarray(results.fit.data_id)):
+            first.setdefault(int(d), i)
+        at = np.array([first[int(d)] for d in out["data_id"]], dtype=np.int64)
+        moved = {}
+        for name, values in out.items():
+            moved[name] = values
+            if name == "charge":
+                moved.update({n: v[at] for n, v in targets.items()})
+        out = moved
     return _with_identities(out, results, out["data_id"], after="charge")
 
 
