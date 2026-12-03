@@ -7,7 +7,11 @@ point): its replicates and charge states, the spectra of the molecules at that p
 tested every spectrum (:mod:`hxex.population_test`); a set adds up its spectra's statistics and
 the moments of their nulls, step by step, and has K + 1 populations when the step's p-value is
 below ``significance`` and the added population's mean share is at least ``min_population``
-(the run's settings), up to the first step that does not reject.
+(the run's settings), up to the first step that does not reject. A spectrum's added population
+counts in that mean only when it sits at least :data:`MIN_SEPARATION` (0.5 D) from the nearest
+other population of its K + 1 fit: one replicate splitting one envelope in two close halves
+would otherwise carry the mean of a set past the limit on its own (HISTORY 457: control sets
+at two 5-7 % -> about 1 %, nothing lost on known truth).
 
 Which spectra count: the ones the analysis keeps (not rejected, not left out by
 ``[analysis.filters]``, :func:`hxex.analysis.left_out_spectra`). Spectra kept at one
@@ -59,6 +63,10 @@ log = logging.getLogger(__name__)
 # the number of populations of a set whose spectra the test held out, every one: not known
 # (``set_test_K`` 0 in species_uptake.csv, ``set_K`` 0 in spectra.csv, "not tested")
 NOT_TESTED_K = 0
+
+# a spectrum's added population counts in the set's mean share only this far (D, uncorrected) from
+# the nearest other population of its K + 1 fit (owner, 2026-12-03: fixed, sets only)
+MIN_SEPARATION = 0.5
 
 
 @dataclass(frozen=True)
@@ -112,6 +120,26 @@ class _Run:
     keys: list
     peptide: list
     undeut: np.ndarray
+    separation: np.ndarray  # (M, S): the added population's distance (D) from the nearest other
+
+
+def _separation(fit, steps) -> np.ndarray:
+    """``(M, S)``: for each step's K + 1 fit, the distance (deuterons, uncorrected) of its smallest
+    population from the nearest other; NaN where there is no K + 1 fit."""
+    M = len(fit)
+    out = np.full((M, len(steps)), np.nan)
+    rows = np.arange(M)
+    for s, k in enumerate(steps):
+        f = fit.fits.get(k + 1)
+        if f is None:
+            continue
+        pos = np.asarray(f.n, float) * np.asarray(f.p, float)
+        A = np.nan_to_num(np.asarray(f.A, float), nan=np.inf)
+        j = np.argmin(A, axis=1)
+        d = np.abs(pos - pos[rows, j][:, None])
+        d[rows, j] = np.inf
+        out[:, s] = np.where(np.isfinite(A[rows, j]), d.min(axis=1), np.nan)
+    return out
 
 
 def _run_rows(name: str, r, state, filters, exclude_flagged: bool, controls) -> _Run:
@@ -158,7 +186,7 @@ def _run_rows(name: str, r, state, filters, exclude_flagged: bool, controls) -> 
                   if filters is not None
                   else np.zeros(test.statistic.shape, dtype=bool))
     return _Run(name, test, use, one, np.asarray(r.review_status) == "accepted", unphysical,
-                keys, peptide, role == UNDEUT)
+                keys, peptide, role == UNDEUT, _separation(fit, test.steps))
 
 
 def above_max_fd(r, filters, controls=None, screen=None, use=None) -> np.ndarray:
@@ -406,6 +434,7 @@ def _one_set(rows, runs, config: PopulationTestConfig, steps, capped=frozenset()
     t_sum, m_sum, v_sum = np.zeros(n_steps), np.zeros(n_steps), np.zeros(n_steps)
     added: list[list[float]] = [[] for _ in range(n_steps)]
     n_live = np.zeros(n_steps, dtype=np.int64)
+    n_close = np.zeros(n_steps, dtype=np.int64)  # added populations not counted: too close
     is_capped = False
     held = {"above": 0, "untested": 0}  # the spectra held out of the first step, by cause
     for g, i in rows:
@@ -426,7 +455,10 @@ def _one_set(rows, runs, config: PopulationTestConfig, steps, capped=frozenset()
             m_sum[s] += test.null_mean[i, s]
             v_sum[s] += test.null_var[i, s]
             if np.isfinite(test.added_population[i, s]):
-                added[s].append(float(test.added_population[i, s]))
+                a = float(test.added_population[i, s])
+                if run.separation[i, s] < MIN_SEPARATION:  # one envelope split in two: not counted
+                    a, n_close[s] = 0.0, n_close[s] + 1
+                added[s].append(a)
             n_live[s] += 1
     tested = n_live > 0
     p = np.where(tested, gamma_tail(t_sum, m_sum, v_sum), np.nan)
@@ -450,6 +482,9 @@ def _one_set(rows, runs, config: PopulationTestConfig, steps, capped=frozenset()
         at = max(k - 2, 0)  # the last step that added a population, else the first
         reason = (f"population test (set): {words.get(k, str(k))} (p = {p[at]:.2g}, added "
                   f"population {mean_added[at]:.2f})")
+        if n_close[at]:
+            reason += (f"; {n_close[at]} spectr{'um' if n_close[at] == 1 else 'a'} with the added "
+                       f"population under {MIN_SEPARATION:g} D from the other not counted")
         if more:
             reason += (f"; more populations possible (the chi-square reference above "
                        f"decide_up_to {config.decide_up_to}: a flag only)")

@@ -12219,3 +12219,42 @@ CSVs or mzML if wanted.
     fragment flag filter, so no kept value moves. The picking code changed, so every bundle
     reads and picks again once on its next run. Tests in tests/test_screen.py,
     tests/test_envelopes.py, tests/test_mzml.py; guide outputs.md.
+
+457. **The population test (set) counts an added population only when it is at least
+    0.5 D from the other** (2026-12-03; owner, 2026-12-02/03: "sep0.5, fixed", sets only). A
+    set adds a population when its summed statistic rejects (p < 0.01) and the mean of its
+    spectra's added populations (the smallest share of each K + 1 fit) is at least
+    `min_population` (0.10). On the intact-peptide benchmark the control sets, which hold one
+    population, read two in 6-9 % at every brightness, most with no replicate at two on its
+    own: one replicate that splits one envelope into two close halves (an added population of
+    0.38 with the two 0.1 D apart) lifts the mean of four past 0.10 by itself. Rules compared
+    on bundles fitted by the main code with the population test (control sets at two; truth
+    one): the mean (as before) 5.7 % undeuterated / 5.0 % fully deuterated on the benchmark,
+    2.8 / 2.1 % on the tutorial data; the median 2.8 / 3.7 and 2.2 / 0.7 %; the mean without
+    its largest value 3.8 / 3.7 and 1.7 / 0.7 %; an added population counted only when it
+    sits at least X D from the nearest other population of its K + 1 fit: X = 0.5 gives 0.9 /
+    1.1 % and 0 / 0.7 %, X = 1 and 2 the same on controls. The control sets left at two under
+    the rule have their populations 3-7 D apart, mostly read two by the replicates
+    themselves: another species, which the rule keeps (the `undeuterated_two` flag's case).
+    On known truth nothing is lost at 0.5 D: a known-K simulation of four-replicate sets
+    (no distortion, a gain-type and a corrected compression-type acquisition response) is
+    identical to the mean at every cell (1 D loses a point at 1 D apart); on the known-answer
+    test set (297 sets) every truth class is identical (two populations under 3 D apart
+    53.3 %, at least 3 D 90.0 %; three 10 / 86 %; one 100 %), while 1.5 D loses real twos
+    under 3 D apart (46.7 %) and 2 D nearly all (6.7 %). Among the real labelled sets at two,
+    0.5 D keeps 46.5 % of those no replicate reads two on its own, 93.5 % of those one does,
+    and 95.5 % of those two or more do (benchmark); 1 D costs more. So 0.5 D is the knee.
+    Built: `hxex.analysis.set_test.MIN_SEPARATION` (0.5, not a setting); the set's mean
+    added population counts a spectrum's added population as 0 when its K + 1 fit puts it
+    under 0.5 D (deuterons as measured, before the back-exchange correction) from the
+    nearest other population; the spectrum's statistic and null still enter the sums; the
+    set's reason text says how many spectra were not counted. The population test (self), a
+    spectrum alone, is unchanged. Built check on the benchmark bundle (main's code, the
+    population test, non-reference samples): control sets at two 33 -> 5 of 580 undeuterated,
+    27 -> 6 of 539 fully deuterated, labelled 508 -> 449 of 2,265, as the evaluation. The
+    synthetic one-population runs of the tests show the case plainly: their undeuterated
+    spectra's K = 2 fits put both halves at 0 D with shares near 0.5; the tests that force
+    sets to two now also put the forced spectra's added population 1 D from the other
+    (`_apart`). Tests in tests/test_population_test.py; guide
+    population-test.md; docs/ANALYSIS.md "The population test". Record:
+    hxex_private/analysis_examples/set_rules (README).

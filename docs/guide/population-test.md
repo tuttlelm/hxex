@@ -36,7 +36,13 @@ hundred times.
    and the second population holds at least 10 % of the molecules (`min_population = 0.10`).
    That limit was checked on simulated data: up to 10 % it removes about half of the false
    second populations and loses almost no real ones (under 1 percentage point); a higher limit
-   starts to discard real minor populations of 15 to 30 %.
+   starts to discard real minor populations of 15 to 30 %. The share is the mean over the
+   peptide's spectra of each one's second population, and a spectrum's second population counts
+   only when it sits at least 0.5 deuterons away from the first. Closer than that, the spectrum
+   has split one envelope into two halves rather than found a second form. One replicate doing
+   that could otherwise lift the mean past 10 % by itself and make the whole peptide read two.
+   Such a spectrum's improvement still counts towards the chance; the reason text says how many
+   spectra were not counted.
 3. **Each residue.** Every residue is covered by several peptides. *hxex* combines the results
    of their sets into two numbers: how *strong* the evidence of the covering peptides is
    together, and how much of their *weight agrees* that there are two populations. Together they
@@ -285,7 +291,12 @@ population when *p* < `significance` (0.01) and the population it adds holds at 
 and reads its *p* from the gamma with *μ*<sub>set</sub> and *σ*²<sub>set</sub> at
 *T*<sub>set</sub>, as for one spectrum. Adding the variances treats the spectra as independent.
 The step adds a population when that *p* < 0.01 and the *mean* of the spectra's added
-populations is at least 10 %. The set's p-value does not come from the spectra's p-values; it
+populations is at least 10 %. In that mean, a spectrum's added population counts as 0 when its
+K + 1 fit puts it less than 0.5 deuterons from the nearest other population (positions as
+measured, before the back-exchange correction); its *T*, *μ*, and *σ*² still enter the sums.
+On control sets, which hold one population, this took the share reading two from 5-7 % to
+about 1 %; on simulated sets and the known-answer test set it lost no real second population.
+The set's p-value does not come from the spectra's p-values; it
 comes from their statistics and their nulls added up.
 
 Each spectrum keeps its own fits throughout: the spectra are never fitted together, with

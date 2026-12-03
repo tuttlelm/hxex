@@ -314,7 +314,33 @@ def _forced(results, rows, statistic=1000.0, added=0.3, narrow=False):
     st, ad, nw = test.statistic.copy(), test.added_population.copy(), test.narrow.copy()
     st[rows, 0], ad[rows, 0], nw[rows, 0] = statistic, added, narrow
     test = dataclasses.replace(test, statistic=st, added_population=ad, narrow=nw)
-    return dataclasses.replace(results, population_test=test)
+    return dataclasses.replace(_apart(results, rows, (2,)), population_test=test)
+
+
+def _apart(results, rows, ks):
+    """``results`` with the smallest population of the K-population fits (``ks``) of ``rows`` put
+    1 D from its nearest neighbour: a second form, not one envelope split in two halves (a split
+    the set does not count, ``set_test.MIN_SEPARATION``). The synthetic spectra are one
+    population, so their own K + 1 fits are such splits (the undeuterated ones at 0 D)."""
+    fit = results.fit
+    fits = dict(fit.fits)
+    for k in ks:
+        f = fits[k]
+        n, p = f.n.copy(), f.p.copy()
+        A = np.nan_to_num(f.A, nan=np.inf)
+        for i in np.atleast_1d(rows):
+            j = int(np.argmin(A[i]))
+            pos = n[i] * p[i]
+            others = np.delete(pos, j)
+            if np.min(np.abs(others - pos[j])) >= 1.0:
+                continue
+            # below the others where there is room (stays under full deuteration), else above
+            low, high = float(np.min(others)), float(np.max(others))
+            target = low - 1.0 if low >= 1.0 else high + 1.0
+            n[i, j] = max(n[i, j], target, 1.0)
+            p[i, j] = target / n[i, j]
+        fits[k] = dataclasses.replace(f, n=n, p=p)
+    return dataclasses.replace(results, fit=dataclasses.replace(fit, fits=fits))
 
 
 def _set_k(up, role, time=None):
@@ -971,6 +997,7 @@ def test_sets_above_decide_up_to_are_flagged_and_keep_their_decided_k(tmp_path):
     r = Results.from_run(res)
     test = r.population_test
     labelled = np.flatnonzero(r.fit.role == "")
+    r = _apart(r, labelled, (2, 3))
     st, ad = test.statistic.copy(), test.added_population.copy()
     st[labelled, :], ad[labelled, :] = 1000.0, 0.3
     forced = dataclasses.replace(r, population_test=dataclasses.replace(
@@ -1032,3 +1059,35 @@ def test_the_fits_at_each_k_say_what_the_test_decided(tested_run):
     title = plot_k_comparison(sid, results).axes[d["k_values"].index(d["selected"])].get_title()
     assert title.startswith("selected by the population test (self)")
     assert title.splitlines()[-1].startswith(f"K={d['selected']}")
+
+
+def test_an_added_population_close_to_the_other_does_not_count_in_the_sets_share():
+    """One replicate splitting one envelope into two close halves (0.1 D apart) carried the mean
+    added population of its set past min_population on its own; it counts as 0 now (fixed
+    0.5 D, sets only), and the reason says how many were not counted. The same split 2 D apart
+    still counts."""
+    from types import SimpleNamespace
+
+    from hxex.analysis.set_test import MIN_SEPARATION, _one_set, _Run
+
+    def one_set(separation):
+        n = 4
+        test = SimpleNamespace(
+            statistic=np.array([[0.5], [0.5], [0.5], [60.0]]),
+            null_mean=np.ones((n, 1)), null_var=np.full((n, 1), 2.0),
+            null_kind=np.full((n, 1), "simulated"),
+            added_population=np.array([[0.01], [0.01], [0.01], [0.40]]))
+        run = _Run("", test, np.ones(n, bool), np.zeros(n, bool), np.zeros(n, bool),
+                   np.zeros((n, 1), bool), [("k",)] * n, [("p",)] * n, np.zeros(n, bool),
+                   np.array([[3.0], [3.0], [3.0], [separation]]))
+        return _one_set([(0, i) for i in range(n)], [run], PopulationTestConfig(), (1,))
+
+    assert MIN_SEPARATION == 0.5
+    far = one_set(2.0)
+    assert far.K == 2 and far.added[0] == pytest.approx(0.1075)
+    assert "not counted" not in far.reason
+    close = one_set(0.1)
+    assert close.K == 1 and close.added[0] == pytest.approx(0.0075)
+    assert close.p == far.p  # the summed statistic is unchanged
+    assert "1 spectrum with the added population under 0.5 D from the other not counted" \
+        in close.reason
