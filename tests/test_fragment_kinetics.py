@@ -635,15 +635,15 @@ def test_flagged_fragment_spectra_are_left_out_of_the_fragment_analysis(tmp_path
     assert "fragment_left_out.csv" not in {p.name for p in off}
 
 
-def stub_run(conditions=("gentle", "harsh"), parent=None):
+def stub_run(conditions=("gentle", "harsh"), parent=None,
+             spec="M c:1,2,4,5,6,7:1 z:1,2,3,4,6,7:1"):
     """A fitted fragment run (the objects fragment_uptake reads) whose fragments are the sums of
     their residues' decays, every fragment of one condition from the same scans."""
     from hxex.analysis import fragment_uptake as _  # noqa: F401 (the reader under test)
 
     targets = []
     for cond in conditions:
-        targets += fragment_targets(parent or PARENT, "M c:1,2,4,5,6,7:1 z:1,2,3,4,6,7:1",
-                                    activation="ETD", label=cond)
+        targets += fragment_targets(parent or PARENT, spec, activation="ETD", label=cond)
     source = {"reader": "mzml", "targets": [t.to_dict() for t in targets],
               "series": [{"data_id": i, "sample": "S", "target": i}
                          for i in range(len(targets))]}
@@ -804,6 +804,33 @@ def test_write_analysis_of_a_fragment_run(tmp_path):
     assert {"step", "trace", "time", "mean", "rate", "amplitude"} <= set(columns)
     assert any(r["step"] == "precursor" for r in rows)
     assert any(str(r.get("trace", "")).startswith("Δ") and "rate" in r for r in rows)
+
+
+def test_every_fragment_charge_is_analysed_unless_some_are_listed(tmp_path):
+    """[analysis.fragments] charges unset analyses every fragment charge read (it was 1+ only,
+    which left the other charges out without a word); listed charges are used as given."""
+    from hxex.analysis import AnalysisConfig, FragmentAnalysis, ladder_rates
+    from hxex.report import write_analysis
+
+    run = stub_run(conditions=("gentle",), spec="M c:1,2,4,5,6,7:1,2 z:1,2,3,4,6,7:1")
+    assert FragmentAnalysis().charges == ()
+    u = fragment_uptake(run)
+    assert set(ladder_rates(u, min_time=10.0).charge.tolist()) == {1, 2}
+    assert set(ladder_rates(u, charges=(1,), min_time=10.0).charge.tolist()) == {1}
+
+    def written(**settings):
+        cfg = AnalysisConfig(format="png", page_size=(16, 40),
+                             fragments=FragmentAnalysis(min_time=10.0, **settings))
+        return {p.name for p in write_analysis(run, cfg, tmp_path / str(settings))}
+
+    every = written()
+    assert {"ladder_S_11-18_z3_c_z1.png", "ladder_S_11-18_z3_c_z2.png",
+            "ladder_S_11-18_z3_z_z1.png", "fragments_S_11-18_z3_gentle_c_z1.png",
+            "fragments_S_11-18_z3_gentle_c_z2.png"} <= every
+    assert "ladder_S_11-18_z3_z_z2.png" not in every  # no z ion read at 2+
+    listed = written(charges=(1,))
+    assert not any(n.endswith("_z2.png") for n in listed)
+    assert listed < every
 
 
 def test_intrinsic_rates_in_the_fragment_outputs(tmp_path):

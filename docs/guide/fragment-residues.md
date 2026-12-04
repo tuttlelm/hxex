@@ -29,6 +29,15 @@ listed in `fragment_left_out.csv` (see [Experiments: fragments](experiments.md#f
 In the window, the Results tree's "left out" column names them as `fragment quality flag`,
 with the flags in brackets, and its "left out" filter finds them.
 
+**Which fragment charges.** Every fragment charge the run read is analysed, each charge on
+its own: its own traces, ladder, and rates (a 1+ and a 2+ ladder of one ion series are never
+combined). To analyse only some charges, list them:
+
+```toml
+[analysis.fragments]
+charges = [1, 2]
+```
+
 **Which fragments have data to fit.** `fragment_coverage_<parent>` is an overall quality
 assessment of one parent at one precursor charge: for every fragment ion, how many time points
 still have a spectrum after the spectra above are left out (and those you rejected or

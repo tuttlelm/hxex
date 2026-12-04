@@ -1327,27 +1327,36 @@ def fragment_ion_types(uptake: FragmentUptake) -> list[str]:
     return sorted(ions, key=lambda i: (chem.ion_terminus(i) != "N", i))
 
 
+def fragment_charges(uptake: FragmentUptake, rows: np.ndarray,
+                     charges: Sequence[int] | None = None) -> list[int]:
+    """The fragment charges to analyse among ``rows`` of ``uptake``: the ``charges`` given
+    (``[analysis.fragments] charges``), or every charge those rows hold when none are given."""
+    if charges:
+        return [int(z) for z in charges]
+    return sorted({int(z) for z in np.asarray(uptake.charge)[rows]})
+
+
 def ladder_rates(
     uptake: FragmentUptake,
     *,
     ion_types: Sequence[str] | None = None,
-    charges: Sequence[int] = (1,),
+    charges: Sequence[int] | None = None,
     min_time: float | None = None,
     conditions: ExchangeConditions | Mapping[str, ExchangeConditions] | None = None,
     max_rate_error: float = MAX_RATE_ERROR,
     cancel=None,
 ) -> LadderRates:
-    """Fit ``A exp(-k t) + C`` (:func:`fit_decay`, from ``min_time``) to every single-residue
-    step (:func:`ladder_steps`) of the ``ion_types`` (default: every fragment ion type of the
-    table) at the fragment ``charges``, in every sample, parent, precursor charge and
-    condition (a merged sample's runs separately). The shortest fragment counts as a step when
-    it holds one amide. With the exchange ``conditions`` (the solvent of the kinetics: one set
-    for every sample, or by sample with per-run entries, :func:`hxex.analysis.sample_setting`),
-    each step also gets its residue's intrinsic rate and protection factor (NaN for a sample
-    without conditions); without them there are no such columns. ``precise`` marks the
-    resolved steps whose ``rate_se / rate`` is at most ``max_rate_error``. ``cancel``
-    (:data:`hxex.hooks.CancelHook`) is asked before each parent's fits (the fits take minutes
-    on a large run: the window's Stop)."""
+    """Fit ``A exp(-k t) + C`` (:func:`fit_decay`, from ``min_time``) to every single-residue step
+    (:func:`ladder_steps`) of the ``ion_types`` (default: every fragment ion type of the table)
+    at the fragment ``charges`` (default: every charge the table holds), in every sample,
+    parent, precursor charge and condition (a merged sample's runs separately). The shortest
+    fragment counts as a step when it holds one amide. With the exchange ``conditions`` (the
+    solvent of the kinetics: one set for every sample, or by sample with per-run entries,
+    :func:`hxex.analysis.sample_setting`), each step also gets its residue's intrinsic rate and
+    protection factor (NaN for a sample without conditions); without them there are no such
+    columns. ``precise`` marks the resolved steps whose ``rate_se / rate`` is at most
+    ``max_rate_error``. ``cancel`` (:data:`hxex.hooks.CancelHook`) is asked before each parent's
+    fits (the fits take minutes on a large run: the window's Stop)."""
     if not max_rate_error > 0:
         raise ValueError("max_rate_error must be positive")
     from ..hooks import check_cancel
@@ -1374,7 +1383,7 @@ def ladder_rates(
         scan_conditions = sorted({(str(r), str(c)) for r, c in zip(
             uptake.run[rows], uptake.condition[rows], strict=True)})
         for ion in ion_types:
-            for z in charges:
+            for z in fragment_charges(uptake, rows & (uptake.ion_type == ion), charges):
                 series = rows & uptake.where(ion_type=ion, charge=z)
                 if not series.any():
                     continue
@@ -1561,7 +1570,7 @@ class FragmentAnalysis:
     by :func:`hxex.report.write_analysis` for runs with fragment series).
 
     - ``ion_types``: the fragment ion types analysed (empty: every one of the run).
-    - ``charges``: the fragment charges analysed.
+    - ``charges``: the fragment charges analysed (empty, the default: every charge read).
     - ``min_time`` (s, on the exchange clock, the spectra's times): earlier points are drawn but
       not fitted; a file's unusable early scans are better left out with its ``usable_from``.
       (The ``min_time`` of ``[input.scans]`` is on the scan clock.)
@@ -1588,7 +1597,7 @@ class FragmentAnalysis:
     """
 
     ion_types: tuple[str, ...] = ()
-    charges: tuple[int, ...] = (1,)
+    charges: tuple[int, ...] = ()
     min_time: float | None = None
     labels: Mapping[str, str] | None = None
     tolerance: float = 0.25
@@ -1628,8 +1637,8 @@ class FragmentAnalysis:
             if chem.ion_terminus(ion) == "M":
                 raise ValueError(f"{ion!r} is not a fragment ion type")
         object.__setattr__(self, "charges", tuple(int(z) for z in self.charges))
-        if not self.charges or min(self.charges) < 1:
-            raise ValueError("charges must be one or more positive charges")
+        if self.charges and min(self.charges) < 1:
+            raise ValueError("charges must be positive (none listed: every charge read)")
         if self.labels is not None:
             object.__setattr__(self, "labels", {
                 str(k): ({str(c): str(n) for c, n in v.items()} if isinstance(v, Mapping)

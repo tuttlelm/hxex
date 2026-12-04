@@ -351,7 +351,8 @@ _DESCRIPTIONS: dict[str, str] = {
     "analysis.sites.label": 'the label drawn ("S12")',
     "analysis.fragments.ion_types": "the fragment ion types analysed (empty: every one of the "
                                     "run)",
-    "analysis.fragments.charges": "the fragment charges analysed",
+    "analysis.fragments.charges": "the fragment charges analysed (unset or empty: every charge "
+                                  "read)",
     "analysis.fragments.min_time": "s on the exchange clock: earlier points are drawn but not "
                                    "fitted (not [input.scans] min_time, on the scan clock)",
     "analysis.fragments.labels": "short condition names for the figures: "

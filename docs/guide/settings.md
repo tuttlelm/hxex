@@ -577,7 +577,7 @@ The fragment outputs of a run with fragment series (ladders, rates, closure, per
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `ion_types` | list | `[]` | the fragment ion types analysed (empty: every one of the run) |
-| `charges` | list | `[1]` | the fragment charges analysed |
+| `charges` | list | `[]` | the fragment charges analysed (unset or empty: every charge read) |
 | `min_time` | number | unset | s on the exchange clock: earlier points are drawn but not fitted (not [input.scans] min_time, on the scan clock) |
 | `tolerance` | number | `0.25` | deuterons: a closure c + z - M beyond this is flagged |
 | `precursor_charge` | integer | unset | the closure's precursor charge (unset: the unreacted precursor) |

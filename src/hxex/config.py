@@ -2672,7 +2672,7 @@ def template(fmt: str = "specexport", project: str = "my_project") -> str:
         '# "B:WT" = "WT"',
         "# [analysis.fragments]            # runs with fragment ions (written whenever there are",
         '# ion_types = ["c-1", "z-dot"]    # some; fragments = false turns them off); default:',
-        "# charges = [1]                   # every fragment ion type, fragment charge 1",
+        "# charges = [1, 2]                # every fragment ion type, every fragment charge read",
         "# min_time = 20.0                 # s, exchange clock: earlier points drawn, not fitted",
         "#                                 # (not [input.scans] min_time, on the scan clock)",
         "# tolerance = 0.25                # closure: c + z - M beyond this is flagged (D)",

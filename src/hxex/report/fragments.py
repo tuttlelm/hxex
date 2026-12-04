@@ -1058,6 +1058,7 @@ def fragment_outputs(results, config, *, quiet: bool = False,
     from ..analysis.fragments import (
         _PARTNERS,
         closure_table,
+        fragment_charges,
         fragment_coverage,
         fragment_ion_types,
         fragment_left_out,
@@ -1153,7 +1154,7 @@ def fragment_outputs(results, config, *, quiet: bool = False,
         kint = (intrinsic_rates(parent, solvent, start=start) if solvent is not None
                 else None)
         for ion in ions:
-            for z in config.charges:
+            for z in fragment_charges(uptake, rows & (uptake.ion_type == ion), config.charges):
                 if (rows & uptake.where(ion_type=ion, charge=z) & (uptake.time > 0)).any():
                     # every fragment of the series on one panel, one figure per condition
                     # (the first look, before the ladder)

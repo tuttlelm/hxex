@@ -12258,3 +12258,16 @@ CSVs or mzML if wanted.
     (`_apart`). Tests in tests/test_population_test.py; guide
     population-test.md; docs/ANALYSIS.md "The population test". Record:
     hxex_private/analysis_examples/set_rules (README).
+
+458. **Every fragment charge is analysed unless some are listed** (2026-12-03; owner:
+    "unset should default to all. that's silent removal"). `[analysis.fragments] charges`
+    defaulted to `[1]`, so `hxex analyse` and the window's Compute drew traces and ladders and
+    fitted ladder rates for 1+ fragments only, without a word, while the Results tab's
+    fragments page showed every charge. Unset (or empty) now means every charge the run read,
+    each analysed on its own as before (`hxex.analysis.fragment_charges`; `ladder_rates`
+    `charges` default None); listed charges are used as given, and a project file that writes
+    `charges = [1]` keeps 1+ only. Effect on the private targeted dataset's HDX-NMR
+    comparison of 2026-11-18: its analysis used 1+ only (209 ladder steps, 87 residue rows,
+    all 1+); 1,776 of the 6,416 kept fragment-uptake rows were 2+ to 4+ and never entered the
+    ladders. Test in tests/test_fragment_kinetics.py; guide fragment-residues.md, settings.md
+    regenerated, template comment.
