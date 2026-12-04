@@ -12271,3 +12271,35 @@ CSVs or mzML if wanted.
     all 1+); 1,776 of the 6,416 kept fragment-uptake rows were 2+ to 4+ and never entered the
     ladders. Test in tests/test_fragment_kinetics.py; guide fragment-residues.md, settings.md
     regenerated, template comment.
+
+459. **A standalone tool for detector saturation in Waters ion-mobility data** (2026-12-03;
+    owner: a tool beside hxex, not in the package, until it is justified beyond one dataset; it
+    both recognises a run's response from its scans and undoes it from the raw drift-bin data;
+    its input is hxex's own project file and the mzML files, an HDExaminer table only as a
+    compatible alternative; missing windows and drift ranges found the way hxex finds them).
+    `tools/saturation_correction/saturation_correction.py` (README there). `check`: the
+    undeuterated controls' response (reading over natural-abundance prediction, by predicted
+    height per scan and drift bin, on all ions and on each half) and, per file, the
+    scan-to-scan variance of each drift-bin point against counting (sign read at 5,000-30,000
+    per point); verdict compression / gain / no clear distortion / too dim / unclear.
+    `correct`, compression only: per ion and file, points below 20,000 per drift bin divided
+    back through the response, cells fitted as brightness x envelope, points at or above the
+    onset take the fit; the raw points under each corrected peak rescaled in a copy of the
+    mzML (index and checksum rebuilt), which hxex reads like the original. The project route
+    runs hxex's read stage (`load_project`, `read_input`) for each spectrum's window and drift
+    range. Measured: on a 2020 SYNAPT G2-Si dataset (84 runs) the response is 0.79 / 0.54 /
+    0.30 at 14,000 / 30,000 / 85,000 per drift bin, halves within 0.02, and the variance falls
+    to 0.15 of counting; a 2023 SYNAPT G2-S dataset reads as gain (response 1.5-1.7) and is
+    refused. Undeuterated envelopes against natural abundance at 50,000-100,000 per scan:
+    centroid +0.113 -> +0.005 D, total variation 0.057 -> 0.014; another sample on the same
+    2020 instrument, corrected with that dataset's curve, +0.123 -> -0.009 D. hxex on the
+    plain and corrected mzML of all 84 runs (same project otherwise, preset bimodal): labelled
+    spectra with more than one population 18.1 / 34.6 / 97.3 % -> 18.0 / 12.9 / 13.5 % by the
+    brightest drift-bin point (below 10,000 / 10,000-30,000 / 30,000-100,000), fully deuterated
+    9.5 % -> 0 at 10,000-30,000, replicates agreeing on K 82.4 -> 86.2 %; dim spectra unchanged.
+    The project-file route and the table route give the same corrections (envelope shape
+    difference median 0.0004). Tests in tests/test_saturation_tool.py (a known compression
+    undone in a written mzML that hxex reads, indexed and not; the response and its sign;
+    the project route through hxex's read stage; the refusal of a gain-type run). Record:
+    hxex_private/analysis_examples/saturation_correction (README); the study behind it:
+    hxex_private/analysis_examples/fitting_study (A1, A3, "Brightness in ions").

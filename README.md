@@ -191,6 +191,13 @@ It needs:
   in a directory named by `HXEX_THERMO_DIR` (or `[input] thermo_dir` in the project file,
   `thermo_dir` in Python).
 
+## Waters ion-mobility data: detector saturation (separate tool)
+
+[`tools/saturation_correction`](tools/saturation_correction/README.md) is a standalone tool beside
+the package (not installed with it). It checks whether the detector of a Waters SYNAPT run read its
+bright signal low (saturation), which makes envelopes look like two populations, and writes
+corrected mzML files that hxex then reads like the originals.
+
 ## License
 
 GNU General Public License, version 3 or (at your option) any later version
