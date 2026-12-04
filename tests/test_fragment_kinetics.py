@@ -821,7 +821,8 @@ def test_every_fragment_charge_is_analysed_unless_some_are_listed(tmp_path):
     def written(**settings):
         cfg = AnalysisConfig(format="png", page_size=(16, 40),
                              fragments=FragmentAnalysis(min_time=10.0, **settings))
-        return {p.name for p in write_analysis(run, cfg, tmp_path / str(settings))}
+        folder = tmp_path / ("listed" if settings else "every")  # names legal on Windows
+        return {p.name for p in write_analysis(run, cfg, folder)}
 
     every = written()
     assert {"ladder_S_11-18_z3_c_z1.png", "ladder_S_11-18_z3_c_z2.png",
