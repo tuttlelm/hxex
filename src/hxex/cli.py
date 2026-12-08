@@ -696,6 +696,9 @@ def cmd_check(args) -> int:
         level = None if quality is None else quality.min_purity
         _say(f"{'purity':14s} " + (f"low_purity below {level:g} ([run.quality] min_purity)"
                                     if level is not None else "low_purity off"))
+    if inp is not None and getattr(project.run.fit, "noise", None) is not None \
+            and project.run.fit.noise.estimate == "controls":
+        _say(f"{'noise':14s} {_noise_plan_text(inp.format)}")
     if inp is not None:
         device, problem = _device_text(project)
         _say(f"{'fits on':14s} {device}")
@@ -1331,7 +1334,9 @@ def _check_scan_files(project, index_rows: list | None = None) -> list[str]:
                 and project.run.fit.noise.estimate == "controls":
             _say("  noise: this file's own curve, from "
                  + ("each scan against its neighbours" if run.time is None and not run.role
-                    else "the odd and even halves of each spectrum's scans"))
+                    else "the odd and even halves of each spectrum's scans")
+                 + "; the shape misfit the population test allows for from the run's "
+                 "controls")
         for label in none[:10]:
             _say(f"  no scans: {label}")
         if len(none) > 10:
@@ -1877,6 +1882,24 @@ def _peak_measure_text(measure) -> str:
     return measure.describe()
 
 
+def _noise_plan_text(fmt: str) -> str:
+    """What the noise stage will measure for a project of format ``fmt`` (``hxex check``),
+    before any spectrum is read: the route of the counting curve, where the proportional term
+    comes from and what stands in without it, and the shape misfit."""
+    from .config import SCAN_FORMATS
+
+    if fmt in SCAN_FORMATS:
+        route = ("each scan file's own curve (floor, counting and proportional terms) from "
+                 "its scans")
+    else:
+        route = ("one counting scale from the undeuterated controls' residuals, and a "
+                 "proportional term from their residual beyond counting in the bright bins "
+                 "(this format has no scans; with no control group bright enough, 0, named "
+                 "in hxex info)")
+    return (route + "; the shape misfit the population test allows for, from the run's "
+            "undeuterated and fully deuterated controls (hxex info shows what was measured)")
+
+
 def _noise_curve_text(fit) -> str:
     """The per-bin noise of the fit, with every sample's counting scale (``hxex info``)."""
     curve, noise = fit.noise_curve, fit.config.noise
@@ -1897,17 +1920,25 @@ def _noise_curve_text(fit) -> str:
     if curve.left_out:
         n = len(curve.left_out)
         onset += f", {n} the review rejects left out"
-    of = "the fit" if curve.model_error_at == "prediction" else "I"
+    c_text = (f" + ({100 * np.sqrt(curve.c2):.2g} % of I)^2" if np.isfinite(curve.c2)
+              and curve.c2 > 0 else "")
+    c_se = (curve.c2_se / (2.0 * np.sqrt(curve.c2)) if c_text and np.isfinite(curve.c2_se)
+            else float("nan"))  # the error of c from that of c^2
+    c_from = (f" and c = {100 * np.sqrt(curve.c2):.2g} % +- {100 * c_se:.2g}"
+              f" from {curve.c2_groups} group{'s' if curve.c2_groups != 1 else ''} of bright "
+              "control bins" if c_text
+              else " and no proportional term (not measurable: no scans, no control group "
+              "bright enough)" if curve.n_controls else "")
     if curve.by_file:
-        text = _file_curves_text(curve, of)
+        text = _file_curves_text(curve)
         if curve.n_controls:
-            text += (f"; spectra not from a scan file: z x b1 x I with b1 = {curve.b1:.3g} +- "
-                     f"{curve.b1_se:.2g} (from {curve.n_controls} undeuterated controls of "
-                     f"{curve.n_series} series{onset})")
+            text += (f"; spectra not from a scan file: z x b1 x I{c_text} with b1 = "
+                     f"{curve.b1:.3g} +- {curve.b1_se:.2g} (from {curve.n_controls} "
+                     f"undeuterated controls of {curve.n_series} series{onset}){c_from}")
         return text
-    text = (f"per bin, z x b1 x I + ({100 * curve.model_error:g} % of {of})^2 with b1 = "
+    text = (f"per bin, z x b1 x I{c_text} at the fit, with b1 = "
             f"{curve.b1:.3g} +- {curve.b1_se:.2g} (from {curve.n_controls} undeuterated "
-            f"controls of {curve.n_series} series{onset})")
+            f"controls of {curve.n_series} series{onset}){c_from}")
     if curve.by_sample:
         odd = {s.sample for s in curve.disagreeing_samples()}
         text += "; b1 by sample: " + ", ".join(
@@ -1917,7 +1948,7 @@ def _noise_curve_text(fit) -> str:
     return text
 
 
-def _file_curves_text(curve, of: str) -> str:
+def _file_curves_text(curve) -> str:
     """The per-file part of the noise line: the files' curves summarised (named when few)."""
     files = curve.by_file
     b = np.array([f.b1 for f in files])
@@ -1927,7 +1958,7 @@ def _file_curves_text(curve, of: str) -> str:
               "scans": "neighbouring scans"}
     counts = Counter(f.route for f in files)
     how = ", ".join(f"{n} from {routes[r]}" for r, n in sorted(counts.items()))
-    text = (f"per bin, a2 + z x b1 x I + c2 x I^2 + ({100 * curve.model_error:g} % of {of})^2, "
+    text = (f"per bin, a2 + z x b1 x I + c2 x I^2 at the fit, "
             f"one curve per scan file ({len(files)} file{'s' if len(files) > 1 else ''}: {how}); "
             f"b1 median {curve.b1:.3g} +- {curve.b1_se:.2g} ({b.min():.3g} to {b.max():.3g}), "
             f"a median {np.median(a):.3g} ({a.min():.3g} to {a.max():.3g}"
@@ -1948,6 +1979,47 @@ def _file_curves_text(curve, of: str) -> str:
                  + ", ".join(f"{name} ({why})" for name, why in curve.unmeasured[:3])
                  + (", ..." if len(curve.unmeasured) > 3 else ""))
     return text
+
+
+def _shape_text(fit) -> str:
+    """The run's shape misfit by brightness band, as the population test's null draws it
+    (``hxex info``); empty without a per-bin noise curve."""
+    curve = fit.noise_curve
+    if curve is None:
+        return ""
+    library = curve.shape
+    if library is None or not library.bands or not library.n_controls:
+        return ("none measured (no usable control with a K = 1 fit): the population test's "
+                "null carries the counting noise alone")
+    parts = []
+    for b in library.bands:
+        high = "up" if np.isinf(b.high) else f"{b.high:,.0f}"
+        if b.state == "measured":
+            sd = 100 * np.sqrt(np.clip(b.variances, 0, None))
+            parts.append(f"{b.low:,.0f}-{high}: {b.n} controls, tilt {sd[0]:.1f} %, top "
+                         f"{sd[1]:.1f} %, skew {sd[2]:.1f} %"
+                         + (f", per bin {100 * b.perbin_sd:.1f} %" if b.perbin_sd > 0 else "")
+                         + (f", shared {b.shared:.2f}" if np.isfinite(b.shared) else ""))
+        elif b.state == "thin":
+            parts.append(f"{b.low:,.0f}-{high}: {b.n} controls (thin), per bin "
+                         f"{100 * b.excess_sd:.1f} % independent")
+        else:
+            parts.append(f"{b.low:,.0f}-{high}: {b.n} controls (too few: the nearest band's)")
+    return (f"from {library.n_controls} controls, the null's misfit by the tallest bin "
+            "(sd of each component): " + "; ".join(parts))
+
+
+def _noise_checks_text(fit) -> str:
+    """What the noise stage could not measure, or measured as raised (``hxex info``): the
+    dependability record's sentences (:func:`hxex.misfit.dependability_lines`); empty when
+    everything was measured and looks as expected."""
+    from .misfit import dependability_lines
+
+    curve = fit.noise_curve
+    if curve is None or not curve.dependability:
+        return ""
+    lines = dependability_lines(curve.dependability)
+    return "; ".join(lines) if lines else "everything measured, nothing stood in"
 
 
 def _noise_reference_text(meas, fit) -> str:
@@ -2106,6 +2178,8 @@ def cmd_info(args) -> int:
             ("roles", _role_counts_text(fit)),
             ("noise reference", _noise_reference_text(b.measurements(), fit)),
             ("noise", _noise_curve_text(fit)),
+            *([("shape misfit", _shape_text(fit))] if _shape_text(fit) else []),
+            *([("noise checks", _noise_checks_text(fit))] if _noise_checks_text(fit) else []),
             ("times", "seconds" if source.get("time_scale", "seconds") == "seconds"
              else "order: the times only order the points"),
             *([("profile", _reduced_profile_info(source))]

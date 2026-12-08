@@ -42,10 +42,11 @@ def _predict(theta, b, shape_w, n_max, k, grid, cut=None, d_cap=None):
 def _loss(pred, obs, mask, is_gaussian, weight=None):
     """Loss per measurement from ``(M, B)`` arrays; ``is_gaussian`` is ``(M,)``; ``weight``
     ``(M, B)``, the per-bin inverse noise variance of the Gaussian loss (None: 1), or a
-    :class:`_Noise` (variances at the prediction: the Gaussian negative log-likelihood)."""
+    :class:`_Noise` (variances at the prediction, held fixed: the weighted sum of squares of
+    the iteratively reweighted fit, no log-variance term, as :meth:`MixtureBatch.nll`)."""
     if isinstance(weight, _Noise):
         var = weight.variance(pred)
-        per_bin = 0.5 * ((pred - obs) ** 2 / var + torch.log(var))
+        per_bin = 0.5 * (pred - obs) ** 2 / var
     else:
         per_bin = noise_loss(pred, obs, is_gaussian.unsqueeze(1), weight)
     return per_bin.masked_fill(~mask, 0.0).sum(dim=1)
@@ -54,14 +55,14 @@ def _loss(pred, obs, mask, is_gaussian, weight=None):
 class _Noise:
     """Per-bin noise that follows the prediction, ``(M, B)`` arrays (polish's layout)."""
 
-    def __init__(self, base, floor, model_error):
-        self.base, self.floor, self.model_error = base, floor, model_error
+    def __init__(self, base, offset, floor):
+        self.base, self.offset, self.floor = base, offset, floor
 
     def variance(self, pred):
-        return predicted_variance(pred, self.base, self.floor, self.model_error)
+        return predicted_variance(pred, self.base, self.offset, self.floor)
 
     def __getitem__(self, rows):
-        return _Noise(self.base[rows], self.floor[rows], self.model_error)
+        return _Noise(self.base[rows], self.offset[rows], self.floor[rows])
 
 
 def lm_polish(
@@ -126,7 +127,7 @@ def lm_polish(
     b, mask, obs_m = model.b.T, model.mask.T, obs_all
     shape_w, n_max = model.shape_w, model.n_max
     is_gauss = model.is_gaussian
-    wgt = (_Noise(model.base_var.T, model.floor_var.T, model.model_error)
+    wgt = (_Noise(model.base_var.T, model.offset_var.T, model.floor_var.T)
            if model.follows_prediction else model.weight.T)
     cut = None if model.scan_w is None else (model.scan_w, model.scan_c)
     d_cap = model.d_cap

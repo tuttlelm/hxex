@@ -325,10 +325,10 @@ class PaddedBatch:
     n_max: torch.Tensor
     weight: torch.Tensor | None = None  # per-bin inverse noise variance (None: all 1)
     # per-bin noise that follows the prediction (hxex.noise.BinNoise, in the batch's units):
-    # variance max(base_var + (model_error * prediction)^2, floor_var); None: ``weight``
+    # variance max(base_var * prediction + offset_var, floor_var); None: ``weight``
     base_var: torch.Tensor | None = None
+    offset_var: torch.Tensor | None = None
     floor_var: torch.Tensor | None = None
-    model_error: float | None = None
     # the per-scan cut (:func:`cut_reading`): ``scan_w`` ``(M, S)``, ``scan_c`` ``(B_max, M, S)``
     # in the batch's units; None: no cut (measurements without one get w = (1, 0, ...) and a
     # log ratio so large that nothing is cut)
@@ -377,15 +377,17 @@ class PaddedBatch:
             for i, w in enumerate(weights):
                 wt[: len(w), i] = w
             weight = backend.tensor(wt)
-        base = floor = None
+        base = offset = floor = None
         if noise is not None:
             if weights is not None:
                 raise ValueError("give either weights or noise, not both")
-            bv, fv = np.ones((b_max, m)), np.ones((b_max, m))
-            for i, (bb, ff) in enumerate(zip(noise.base, noise.floor, strict=True)):
+            bv, ov, fv = np.ones((b_max, m)), np.zeros((b_max, m)), np.ones((b_max, m))
+            for i, (bb, oo, ff) in enumerate(zip(noise.base, noise.offset, noise.floor,
+                                                 strict=True)):
                 bv[: len(bb), i] = bb
+                ov[: len(oo), i] = oo
                 fv[: len(ff), i] = ff
-            base, floor = backend.tensor(bv), backend.tensor(fv)
+            base, offset, floor = backend.tensor(bv), backend.tensor(ov), backend.tensor(fv)
         scan_w = scan_c = None
         if cut is not None and any(c is not None for c in cut):
             if len(cut) != m:
@@ -408,8 +410,7 @@ class PaddedBatch:
             obs=backend.tensor(obs),
             mask=torch.tensor(mask, device=backend.torch_device()),
             n_max=backend.tensor(np.asarray(n_max, dtype=np.float64)),
-            weight=weight, base_var=base, floor_var=floor,
-            model_error=None if noise is None else float(noise.model_error),
+            weight=weight, base_var=base, offset_var=offset, floor_var=floor,
             scan_w=scan_w, scan_c=scan_c,
             d_cap=backend.tensor(np.array([max(float(np.max(bc)), 0.5) if len(bc) else 0.5
                                            for bc in bins])),
@@ -441,13 +442,14 @@ def logit(x: np.ndarray, eps: float = 1e-4) -> np.ndarray:
     return np.log(x / (1.0 - x))
 
 
-def predicted_variance(pred: torch.Tensor, base: torch.Tensor, floor: torch.Tensor,
-                       model_error: float) -> torch.Tensor:
-    """Per-bin noise variance at the prediction ``pred`` (:class:`hxex.noise.BinNoise`), not
-    differentiated through: the fit is iteratively reweighted, each step weighing the bins by
-    the variances of the current prediction."""
+def predicted_variance(pred: torch.Tensor, base: torch.Tensor, offset: torch.Tensor,
+                       floor: torch.Tensor) -> torch.Tensor:
+    """Per-bin noise variance at the prediction ``pred`` (:class:`hxex.noise.BinNoise`:
+    ``max(base * pred + offset, floor)``), not differentiated through: the fit is iteratively
+    reweighted, each step weighing the bins by the variances of the current prediction (the
+    quasi-likelihood form, HISTORY 461)."""
     p = pred.detach().clamp(min=0.0)
-    return torch.maximum(base + (model_error * p) ** 2, floor)
+    return torch.maximum(base * p + offset, floor)
 
 
 def noise_loss(pred: torch.Tensor, obs: torch.Tensor, is_gaussian: torch.Tensor,
@@ -492,8 +494,8 @@ class MixtureBatch(nn.Module):
         self.register_buffer("weight", batch.weight if batch.weight is not None
                              else torch.ones_like(batch.obs))
         # per-bin noise that follows the prediction (None: the fixed ``weight``)
-        self.model_error = batch.model_error
         self.register_buffer("base_var", batch.base_var)
+        self.register_buffer("offset_var", batch.offset_var)
         self.register_buffer("floor_var", batch.floor_var)
         self.frozen_var: torch.Tensor | None = None  # held fixed (L-BFGS: one objective)
         self.register_buffer("shape_w", shape_w)
@@ -565,7 +567,7 @@ class MixtureBatch(nn.Module):
     @property
     def follows_prediction(self) -> bool:
         """Whether the noise variances follow the prediction (:class:`hxex.noise.BinNoise`)."""
-        return self.model_error is not None
+        return self.base_var is not None
 
     def variance(self, pred: torch.Tensor | None = None) -> torch.Tensor:
         """The per-bin noise variance at ``pred`` (default: the current prediction), or the held
@@ -573,7 +575,7 @@ class MixtureBatch(nn.Module):
         if self.frozen_var is not None:
             return self.frozen_var
         p = self.predict() if pred is None else pred
-        return predicted_variance(p, self.base_var, self.floor_var, self.model_error)
+        return predicted_variance(p, self.base_var, self.offset_var, self.floor_var)
 
     @torch.no_grad()
     def hold_variance(self, hold: bool = True) -> None:
@@ -585,15 +587,17 @@ class MixtureBatch(nn.Module):
 
     def nll(self, obs: torch.Tensor) -> torch.Tensor:
         """Loss per measurement, ``(M,)``, against ``obs`` of shape ``(B_max, M)``. With noise that
-        follows the prediction it is the Gaussian negative log-likelihood, ``0.5 sum (r^2 / v +
-        log v)``, so that fits with different variances (other K) compare; the gradient leaves
-        the variances fixed (iteratively reweighted)."""
+        follows the prediction it is the weighted sum of squares ``0.5 sum r^2 / v`` with the
+        variances ``v`` of the current prediction held fixed (iteratively reweighted: the
+        quasi-likelihood of the noise study, HISTORY 461; no log-variance term, so a fit cannot
+        lower its loss by predicting more noise and fits at other K compare on the same
+        footing)."""
         pred = self.predict()
         if not self.follows_prediction:
             loss = noise_loss(pred, obs, self.is_gaussian.unsqueeze(0), self.weight)
             return loss.masked_fill(~self.mask, 0.0).sum(dim=0)
         var = self.variance(pred)
-        loss = 0.5 * ((pred - obs) ** 2 / var + torch.log(var))
+        loss = 0.5 * (pred - obs) ** 2 / var
         return loss.masked_fill(~self.mask, 0.0).sum(dim=0)
 
     @torch.no_grad()

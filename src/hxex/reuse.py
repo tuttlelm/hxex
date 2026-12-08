@@ -231,13 +231,17 @@ def _within(new: float, old: float, share: float = CURVE_SHARE) -> bool:
 def kept_curve(path: str | Path | None, curve):
     """The per-bin noise a run that updates the bundle at ``path`` fits with: ``curve`` (what
     the run measured) with every part the fits would hardly differ by replaced by the bundle's
-    own: the same model-error term, and, per scan file, the bundle's curve when its ``a2``,
-    ``b1`` and ``c2`` are each within :data:`CURVE_SHARE` of the new one (the file's spectra
-    then keep their fits; a file whose curve moved more is fitted with its new curve), and the
-    bundle's ``b1`` (what spectra without a file curve use; the onset and the per-sample values
-    are only reported) likewise. Editing a control's window, or another set of undeuterated
-    controls (a changed ``undeut_at``), moves the curves a little, which would otherwise change
-    every spectrum's noise and leave no fit to keep. Logged either way, with the moves."""
+    own: per scan file, the bundle's curve when its ``a2``, ``b1`` and ``c2`` are each within
+    :data:`CURVE_SHARE` of the new one (the file's spectra then keep their fits; a file whose
+    curve moved more is fitted with its new curve), and the bundle's ``b1`` and pre-summed
+    ``c2`` (what spectra without a file curve use; the onset and the per-sample values are
+    only reported) likewise. The bundle's shape misfit (what the population test's null draws,
+    :attr:`hxex.noise.ControlsNoise.shape`) is kept when the new one is within the same share
+    in every band (:meth:`hxex.misfit.ShapeLibrary.close_to`), so the kept spectra keep their
+    null simulations too; a library that moved more is used, and every null is drawn again.
+    Editing a control's window, or another set of undeuterated controls (a changed
+    ``undeut_at``), moves the curves a little, which would otherwise change every spectrum's
+    noise and leave no fit to keep. Logged either way, with the moves."""
     from .io.bundle import BundleError, bundle_manifest
     from .noise import ControlsNoise
 
@@ -250,14 +254,18 @@ def kept_curve(path: str | Path | None, curve):
     if not record:
         return curve
     old = ControlsNoise.from_dict(record)
-    if old == curve:
-        return curve
-    if old.model_error != curve.model_error or old.model_error_at != curve.model_error_at:
-        log.info("per-bin noise: the model-error term changed: every spectrum is fitted with "
-                 "the new curve")
-        return curve
     import dataclasses
 
+    if old.shape is not None and curve.shape is not None and old.shape != curve.shape:
+        if old.shape.close_to(curve.shape, CURVE_SHARE):
+            log.info("shape misfit: every band within %g %% of the results' (kept, so the "
+                     "unchanged spectra keep their null simulations)", 100 * CURVE_SHARE)
+            curve = dataclasses.replace(curve, shape=old.shape)
+        else:
+            log.info("shape misfit: moved by more than %g %% in some band: the population "
+                     "test's nulls are drawn again", 100 * CURVE_SHARE)
+    if old == curve:
+        return curve
     theirs = old.file_curves()
     files, kept_files, moved = [], 0, []
     for f in curve.by_file:
@@ -272,10 +280,12 @@ def kept_curve(path: str | Path | None, curve):
                 moved.append(f.file)
     out = dataclasses.replace(curve, by_file=tuple(files))
     move = abs(curve.b1 - old.b1) / old.b1 if old.b1 else float("inf")
-    if move <= CURVE_SHARE:
+    same_c = (np.isnan(old.c2) and np.isnan(curve.c2)) or _within(curve.c2, old.c2)
+    if move <= CURVE_SHARE and same_c:
         out = dataclasses.replace(out, b1=old.b1, b1_se=old.b1_se, onset=old.onset,
                                   n_controls=old.n_controls, n_series=old.n_series,
-                                  by_sample=old.by_sample)
+                                  by_sample=old.by_sample, c2=old.c2, c2_se=old.c2_se,
+                                  c2_groups=old.c2_groups)
     if curve.by_file:
         log.info("per-bin noise: %d of %d scan files' curves within %g %% of the results' "
                  "(kept, so their unchanged spectra keep their fits)%s", kept_files,
@@ -349,6 +359,12 @@ def reused_fits(path: str | Path | None, data, config, noise_curve,
             k_max = config.fit.k_max if fit.config.k_max != config.fit.k_max else None
             test = b.population_test()
             testing = config.population_test is not None
+            # the shape misfit the null draws moved (kept_curve keeps the bundle's when it
+            # moved little): every null simulation is drawn again, none of the stored kept
+            reshaped = (test is not None and noise_curve is not None
+                        and getattr(fit.noise_curve, "shape", None) != noise_curve.shape)
+            if reshaped:
+                test = None
             retest = testing and (
                 test is None or k_max is not None
                 or _settings(test.config) != _settings(config.population_test)

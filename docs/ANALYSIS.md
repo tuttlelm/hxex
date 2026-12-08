@@ -562,11 +562,17 @@ per-bin noise `nll_K` is about half the bin count, so this is a few thousandths,
 sd per spectrum on a spectrum much brighter than its reference it can reach 1 to 2; HISTORY
 176). Its null comes from simulation (a null whose draws are all the same gives no p-value:
 the spectrum is not tested at that step, `test_null_K = "flat"` in spectra.csv; a draw whose
-refits all fail is left out, logged): data drawn from the spectrum's K-population fit with the fit's noise, refitted at 1
+refits all fail is left out, logged): data drawn from the spectrum's K-population fit with the fit's noise and, since
+HISTORY 461, with the run's shape misfit at the spectrum's brightness (the smooth tilt, top and
+skew components the run's controls show beyond their noise, drawn with their measured spread
+about the typical shape, plus the per-bin leftover; the replicates of one ion share the draw by
+the measured share; `hxex.misfit`), refitted at 1
 to K + 1 as the run fits (nested starts), `simulations` times (20); each spectrum keeps the mean
-and variance of its null draws. A set (sample, peptide, time or control role; charge states and
-replicates pooled) adds up its spectra's statistics, and the means and variances of their nulls
-(independent spectra); a gamma with those moments gives the set's p-value (per-set null; at 20
+and variance of its null draws, and the draws. A set (sample, peptide, time or control role;
+charge states and replicates pooled) adds up its spectra's statistics, and the means and
+variances of their nulls plus twice the covariance of the stored draws of each pair of spectra
+of one ion (the replicates, which share the misfit's draw; other pairs are independent); a
+gamma with those moments gives the set's p-value (per-set null; at 20
 simulations it agrees with 100 on 97-99 % of sets on a Q-TOF and an Orbitrap dataset, HISTORY
 161-162; a null pooled over the run was unstable on the Orbitrap and is not used). A set has at
 least K + 1 populations when `p < significance` (0.01) and the added population's mean share

@@ -249,20 +249,23 @@ This section gives the arithmetic for readers who want it; nothing above depends
 fit, and the difference is weighed by how noisy that bin is expected to be (its variance *v*).
 For a spectrum with bins *b*:
 
-&nbsp;&nbsp;&nbsp;&nbsp;loss = ½ Σ<sub>b</sub> [ (predicted<sub>b</sub> − observed<sub>b</sub>)² / *v*<sub>b</sub> + ln *v*<sub>b</sub> ]
+&nbsp;&nbsp;&nbsp;&nbsp;loss = ½ Σ<sub>b</sub> (predicted<sub>b</sub> − observed<sub>b</sub>)² / *v*<sub>b</sub>
 
-With the [per-bin noise model](noise-model.md) (the default), each bin's variance is
+With the [per-bin noise model](noise-model.md) (the default), each bin's variance is the
+run's noise curve at the fit's own prediction,
 
-&nbsp;&nbsp;&nbsp;&nbsp;*v*<sub>b</sub> = max( *z* · *b*<sub>1</sub> · *I*<sub>b</sub> + (*m* · predicted<sub>b</sub>)², (0.005 · *I*<sub>max</sub>)² )
+&nbsp;&nbsp;&nbsp;&nbsp;*v*<sub>b</sub> = max( *a*² + (*z* · *b*<sub>1</sub> + *c*² · *I*<sub>b</sub>) · predicted<sub>b</sub>, (0.005 · *I*<sub>max</sub>)² )
 
-where *z* is the ion's charge, *b*<sub>1</sub> the counting scale measured from the run's
-undeuterated controls, *I*<sub>b</sub> the observed intensity (smoothed over three neighbouring
-bins), *m* the model error (`model_error`, 9 %), and the last term a lower limit, 0.5 % of the
-spectrum's tallest bin, so that empty bins keep a finite weight. The ln *v* term is there
-because the model error follows the prediction, so fits with different numbers of populations
-have different variances; without it a fit could lower its loss by predicting more noise. With
-one noise level per spectrum (`estimate = false`), *v* is 1 in units of that level, and the
-loss is half the sum of the squared differences.
+where *a*² is the scan file's floor (0 for a pre-summed format), *z* the ion's charge,
+*b*<sub>1</sub> the counting scale (the file's own, or the run's from its undeuterated
+controls), *c* the proportional term (the file's own, or the controls'), *I*<sub>b</sub> the
+observed intensity (smoothed over three neighbouring bins), and the last term a lower limit,
+0.5 % of the spectrum's tallest bin, so that empty bins keep a finite weight. The variances
+are held fixed while each step of the fit is made and renewed from the new prediction at the
+next (an iteratively reweighted fit), and no allowance for model error enters them: what a
+real envelope does beyond its noise is in the null below, not in the weights. With one noise
+level per spectrum (`estimate = false`), *v* is 1 in units of that level, and the loss is half
+the sum of the squared differences.
 
 **How much a population more improves the fit: the statistic.** For the step from K to K + 1
 populations:
@@ -274,6 +277,12 @@ populations:
 **How much it would improve by chance: the null.** The 20 copies of the spectrum, made from
 its K-population fit with new noise and fitted again, give 20 values of *T* for a spectrum that
 has only K populations. Their mean *μ* and variance *σ*² describe what chance alone gives.
+Each copy's curve is first multiplied by a smooth misfit of the size the run's controls show
+at the spectrum's brightness (a tilt, a flattened top, and a skew drawn with their measured
+spread about their typical shape), plus the bin-by-bin leftover they show beyond it, so that
+"chance" includes what a real one-population envelope does beyond its noise ([The shape
+misfit](noise-model.md#the-shape-misfit-and-the-population-test)); the replicates of one ion
+draw that misfit together by the share the controls' replicates have in common.
 
 **The chance: the p-value.** *T* is compared with a gamma distribution of that mean and
 variance (shape *μ*²/*σ*², scale *σ*²/*μ*): *p* is the share of that distribution at or above
@@ -286,10 +295,14 @@ population when *p* < `significance` (0.01) and the population it adds holds at 
 
 **The population test (set)** adds up the three numbers of every spectrum in the set:
 
-&nbsp;&nbsp;&nbsp;&nbsp;*T*<sub>set</sub> = Σ *T*<sub>i</sub>, &nbsp; *μ*<sub>set</sub> = Σ *μ*<sub>i</sub>, &nbsp; *σ*²<sub>set</sub> = Σ *σ*²<sub>i</sub>
+&nbsp;&nbsp;&nbsp;&nbsp;*T*<sub>set</sub> = Σ *T*<sub>i</sub>, &nbsp; *μ*<sub>set</sub> = Σ *μ*<sub>i</sub>, &nbsp; *σ*²<sub>set</sub> = Σ *σ*²<sub>i</sub> + 2 Σ cov<sub>ij</sub>
 
 and reads its *p* from the gamma with *μ*<sub>set</sub> and *σ*²<sub>set</sub> at
-*T*<sub>set</sub>, as for one spectrum. Adding the variances treats the spectra as independent.
+*T*<sub>set</sub>, as for one spectrum. The covariances cov<sub>ij</sub> are those of the 20
+stored copies of two spectra of one ion (the same peptide, charge state, and time: its
+replicates), which drew the shape misfit together; spectra of different ions are independent
+and add nothing. Without a measured misfit the covariances are 0 and the spectra count as
+independent.
 The step adds a population when that *p* < 0.01 and the *mean* of the spectra's added
 populations is at least 10 %. In that mean, a spectrum's added population counts as 0 when its
 K + 1 fit puts it less than 0.5 deuterons from the nearest other population (positions as

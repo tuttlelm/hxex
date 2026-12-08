@@ -5,7 +5,9 @@ population test").
 A set is a species at one time point or control (run, sample, peptide, modification, residues,
 point): its replicates and charge states, the spectra of the molecules at that point. The run
 tested every spectrum (:mod:`hxex.population_test`); a set adds up its spectra's statistics and
-the moments of their nulls, step by step, and has K + 1 populations when the step's p-value is
+the moments of their nulls, step by step (plus the covariance of the stored null draws of the
+replicates of one ion, which share the run's misfit draw: :func:`_ion_covariance`, HISTORY
+461), and has K + 1 populations when the step's p-value is
 below ``significance`` and the added population's mean share is at least ``min_population``
 (the run's settings), up to the first step that does not reject. A spectrum's added population
 counts in that mean only when it sits at least :data:`MIN_SEPARATION` (0.5 D) from the nearest
@@ -121,6 +123,9 @@ class _Run:
     peptide: list
     undeut: np.ndarray
     separation: np.ndarray  # (M, S): the added population's distance (D) from the nearest other
+    # each row's ion (its set key with the charge state): the replicates of one ion share the
+    # misfit's draw in the run's null, so their stored draws are correlated (hxex.misfit)
+    ion: list = None
 
 
 def _separation(fit, steps) -> np.ndarray:
@@ -175,18 +180,19 @@ def _run_rows(name: str, r, state, filters, exclude_flagged: bool, controls) -> 
     ctl, _ = _screened_controls(r, controls, screen, _kept(r, exclude_flagged), quiet=True)
     role = _analysis_roles(fit, ctl)
     points = _points(fit, role)
-    keys, peptide = [], []
+    keys, peptide, ion = [], [], []
     for i, j in enumerate(rows):
         run, sample = state(name, str(b.sample[j]))
         keys.append((run, sample, str(b.peptide[j]), str(b.modification[j]),
                      int(b.start_seq[j]), int(b.end_seq[j]), points[i]))
         peptide.append((name, str(b.peptide[j]), str(b.modification[j]), int(b.start_seq[j]),
                         int(b.end_seq[j])))
+        ion.append((*keys[-1], int(b.charge[j])))
     unphysical = (above_max_fd(r, filters, controls, screen, _kept(r, exclude_flagged))
                   if filters is not None
                   else np.zeros(test.statistic.shape, dtype=bool))
     return _Run(name, test, use, one, np.asarray(r.review_status) == "accepted", unphysical,
-                keys, peptide, role == UNDEUT, _separation(fit, test.steps))
+                keys, peptide, role == UNDEUT, _separation(fit, test.steps), ion)
 
 
 def above_max_fd(r, filters, controls=None, screen=None, use=None) -> np.ndarray:
@@ -429,6 +435,25 @@ def _held_words(held: Mapping[str, int]) -> str:
     return "no spectrum to test (" + "; ".join(parts) + ")"
 
 
+def _ion_covariance(draws: Mapping[Any, list]) -> float:
+    """The sum over the pairs of spectra of one ion of the covariance of their stored null
+    draws (draw by draw, clipped at 0 as the moments are, over the draws finite in both; at
+    least 3): what the set's null variance gains over the independent sum because the
+    replicates of one ion share the misfit's draw. Spectra of different ions are
+    independent, so their pairs add nothing."""
+    total = 0.0
+    for members in draws.values():
+        for a in range(len(members)):
+            for b in range(a + 1, len(members)):
+                x, y = members[a], members[b]
+                n = min(len(x), len(y))
+                x, y = np.clip(x[:n], 0.0, None), np.clip(y[:n], 0.0, None)
+                both = np.isfinite(x) & np.isfinite(y)
+                if int(both.sum()) >= 3:
+                    total += float(np.cov(x[both], y[both], ddof=1)[0, 1])
+    return total
+
+
 def _one_set(rows, runs, config: PopulationTestConfig, steps, capped=frozenset()) -> SetTest:
     n_steps = len(steps)
     t_sum, m_sum, v_sum = np.zeros(n_steps), np.zeros(n_steps), np.zeros(n_steps)
@@ -437,6 +462,9 @@ def _one_set(rows, runs, config: PopulationTestConfig, steps, capped=frozenset()
     n_close = np.zeros(n_steps, dtype=np.int64)  # added populations not counted: too close
     is_capped = False
     held = {"above": 0, "untested": 0}  # the spectra held out of the first step, by cause
+    # the stored null draws of the spectra that entered each step, by ion: the replicates of
+    # one ion share the misfit's draw (hxex.misfit), so their draws covary
+    draws: list[dict] = [{} for _ in range(n_steps)]
     for g, i in rows:
         run = runs[g]
         test = run.test
@@ -454,12 +482,18 @@ def _one_set(rows, runs, config: PopulationTestConfig, steps, capped=frozenset()
             t_sum[s] += test.statistic[i, s]
             m_sum[s] += test.null_mean[i, s]
             v_sum[s] += test.null_var[i, s]
+            if run.ion is not None and getattr(test, "null_draws", None) is not None:
+                d = np.asarray(test.null_draws[i, s], dtype=np.float64)
+                if d.ndim == 1 and np.isfinite(d).sum() >= 3:
+                    draws[s].setdefault(run.ion[i], []).append(d)
             if np.isfinite(test.added_population[i, s]):
                 a = float(test.added_population[i, s])
                 if run.separation[i, s] < MIN_SEPARATION:  # one envelope split in two: not counted
                     a, n_close[s] = 0.0, n_close[s] + 1
                 added[s].append(a)
             n_live[s] += 1
+    for s in range(n_steps):
+        v_sum[s] = max(v_sum[s] + 2.0 * _ion_covariance(draws[s]), 0.0)
     tested = n_live > 0
     p = np.where(tested, gamma_tail(t_sum, m_sum, v_sum), np.nan)
     mean_added = np.array([np.mean(a) if a else np.nan for a in added])

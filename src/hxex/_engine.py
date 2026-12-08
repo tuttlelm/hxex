@@ -17,7 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 
 # under src/hxex: the modules (or packages) that decide a fit, given its input
-ENGINE = ("fit", "model", "noise.py", "bootstrap.py", "population_test.py")
+ENGINE = ("fit", "model", "noise.py", "misfit.py", "bootstrap.py", "population_test.py")
 # under src/hxex: the modules (or packages) that decide what a read gives, given its settings
 # and files: the readers, the shared spectrum types, the chemistry, and the picking modules the
 # scan readers use (m/z windows, one spectrum's pick for the files' m/z offsets, the m/z check

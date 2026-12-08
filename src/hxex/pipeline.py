@@ -470,7 +470,7 @@ _MEASURE = object()  # _fit_part's noise_curve when none was measured before it
 
 
 def bundle_noise(picked, meas: Measurements, config: RunConfig, measurement=None,
-                 rejected=None, source=None):
+                 rejected=None, source=None, cancel=None):
     """The bundle's per-bin noise (``[run.fit.noise] estimate = "controls"``): for spectra
     summed from scan files (``source``, the read record), one curve per file from its own scans
     (:func:`hxex.noise.file_noise`: the halves of every spectrum's scans, or a kinetics run's
@@ -485,7 +485,15 @@ def bundle_noise(picked, meas: Measurements, config: RunConfig, measurement=None
     a warning for a sample whose own ``b1`` differs from the bundle's. None when the setting is
     off or nothing measures a curve (the fit then uses one sd per spectrum). ``measurement``
     (:func:`hxex.picking.same_measurement`; computed from ``picked`` when not given): a file read
-    for several samples counts once."""
+    for several samples counts once.
+
+    With a curve, the run's controls then give the rest of the noise stage
+    (:func:`_shape_part`, HISTORY 461): one K = 1 fit of the usable undeuterated and fully
+    deuterated controls with the curve's weights gives the pre-summed route its proportional
+    term ``c`` (:func:`hxex.misfit.presummed_c`), the shape misfit by brightness band the
+    population test's null draws (:func:`hxex.misfit.shape_library`, measured beyond the full
+    curve) and the dependability record of what was measured and what stood in
+    (:func:`hxex.misfit.dependability`)."""
     from .analysis.screening import THRESHOLDS
     from .io.mzml import kinetics_spectra, reduced_files, scan_spectrum_keys
     from .noise import ControlsNoise, controls_noise, file_noise, median_b1
@@ -533,15 +541,15 @@ def bundle_noise(picked, meas: Measurements, config: RunConfig, measurement=None
         if controls is None:
             log.info("per-bin noise not measured (fewer than 5 series of usable undeuterated "
                      "controls, or no counting term found): one sd per spectrum")
-        return controls
-    if controls is not None:  # pre-summed spectra beside scan files: their b1 the controls'
+            return None
+        curve = controls
+    elif controls is not None:  # pre-summed spectra beside scan files: their b1 the controls'
         curve = dataclasses.replace(controls, by_file=tuple(curves),
                                     unmeasured=tuple(sorted(why.items())))
     else:
         b1, se = median_b1(curves)
-        curve = ControlsNoise(b1=b1, model_error=noise.model_error / 100.0, onset=float("inf"),
-                              n_controls=0, n_series=0, b1_se=se, by_file=tuple(curves),
-                              unmeasured=tuple(sorted(why.items())))
+        curve = ControlsNoise(b1=b1, onset=float("inf"), n_controls=0, n_series=0, b1_se=se,
+                              by_file=tuple(curves), unmeasured=tuple(sorted(why.items())))
     odd = curve.disagreeing_files()
     if odd:
         log.warning("per-bin noise: %d of %d scan files' own counting scale differs from the "
@@ -551,20 +559,15 @@ def bundle_noise(picked, meas: Measurements, config: RunConfig, measurement=None
                     "every file's)", len(odd), len(curve.by_file), curve.b1, curve.b1_se,
                     ", ".join(f"{f.file} {f.b1:.3g} +- {f.b1_se:.2g}" for f in odd[:4]),
                     ", ..." if len(odd) > 4 else "")
-    return curve
+    return _shape_part(curve, picked, meas, config, files, measurement, rejected, THRESHOLDS,
+                       cancel=cancel)
 
 
 def _controls_route(picked, meas: Measurements, config: RunConfig, measurement, rejected,
                     THRESHOLDS, controls_noise):
     """The per-bin noise from the undeuterated controls' residuals (:func:`bundle_noise`);
     None when too few controls measure it."""
-    noise = config.fit.noise
-    usable = np.ones(len(meas), dtype=bool)
-    for rules in THRESHOLDS["loose"].values():
-        for name, limit in rules:
-            score = getattr(picked, name, None)
-            if score is not None:
-                usable &= ~(np.asarray(score, dtype=np.float64) >= limit)
+    usable = _screen_usable(picked, len(meas), THRESHOLDS)
     role = np.asarray(meas.role, dtype=object)
     out = (np.zeros(len(meas), dtype=bool) if rejected is None
            else np.asarray(rejected, dtype=bool) & (role == UNDEUT))
@@ -573,7 +576,7 @@ def _controls_route(picked, meas: Measurements, config: RunConfig, measurement, 
         log.info("per-bin noise: %d undeuterated control%s the review rejects left out",
                  int(out.sum()), "" if out.sum() == 1 else "s")
     curve = controls_noise(meas.bins, meas.observed, meas.shapes, role.astype(str),
-                           meas.charges(), meas.data_id, model_error=noise.model_error / 100.0,
+                           meas.charges(), meas.data_id,
                            usable=usable, sample=picked.sample, measurement=measurement)
     if curve is None:
         return None
@@ -587,6 +590,149 @@ def _controls_route(picked, meas: Measurements, config: RunConfig, measurement, 
                     "instrument or setting? (hxex info shows every sample's)", s.sample, s.b1,
                     s.b1_se, s.n_series, curve.b1, curve.b1_se)
     return curve
+
+
+def _screen_usable(picked, m: int, THRESHOLDS) -> np.ndarray:
+    """Which of the ``m`` measurements pass every spectrum quality screen at the loose level (a
+    spectrum not assessed counts as passing)."""
+    usable = np.ones(m, dtype=bool)
+    for rules in THRESHOLDS["loose"].values():
+        for name, limit in rules:
+            score = getattr(picked, name, None)
+            if score is not None:
+                usable &= ~(np.asarray(score, dtype=np.float64) >= limit)
+    return usable
+
+
+_SHAPE_CHUNK = 4000  # controls per K = 1 fit of the noise stage
+
+
+def _shape_part(curve, picked, meas: Measurements, config: RunConfig, files, measurement,
+                rejected, THRESHOLDS, *, cancel=None):
+    """The rest of the noise stage, from the run's usable controls (:func:`bundle_noise`,
+    HISTORY 461): the undeuterated and fully deuterated controls that pass every screen at the
+    loose level, are not rejected, sit on their own m/z (the picker's m/z check) and on their
+    own peaks (the claims), with signal, each measurement once. One K = 1 fit of them with the
+    curve's weights (as the run fits, ``k_max`` 1) gives (1) for the spectra without a scan
+    file's curve, the proportional term ``c`` of the pre-summed route from their residual
+    beyond counting (:func:`hxex.misfit.presummed_c`; NaN, the ``c = 0`` fallback, when no
+    group of bins is bright enough), (2) the shape misfit by brightness band measured beyond
+    the full curve with that ``c`` (:func:`hxex.misfit.shape_library`), what the population
+    test's null draws, and (3) the dependability record (:func:`hxex.misfit.dependability`);
+    the sixth check, the control sets, is added at the run's end (:func:`_dependability_part`).
+    ``curve`` with them."""
+    from .fit import fit_models
+    from .fit.measurements import ion_identity
+    from .misfit import dependability, presummed_c, shape_library
+    from .noise import bin_noise
+    from .population_test import scaled_prediction
+    from .spectra import FULLDEUT
+
+    role = np.asarray(meas.role, dtype=object)
+    rows = (role == UNDEUT) | (role == FULLDEUT)
+    rows &= _screen_usable(picked, len(meas), THRESHOLDS)
+    if rejected is not None:
+        rows &= ~np.asarray(rejected, dtype=bool)
+    off = getattr(picked, "envelope_offset_ppm", None)
+    limit = getattr(picked, "envelope_offset_limit_ppm", None)
+    if off is not None and limit is not None:  # off its m/z: often another species
+        off, limit = np.asarray(off, dtype=np.float64), np.asarray(limit, dtype=np.float64)
+        rows &= ~(np.isfinite(off) & np.isfinite(limit) & (np.abs(off) > limit))
+    claim = getattr(picked, "claim", None)
+    if claim is not None:  # on another ion's peaks, or peaks two ions share
+        rows &= ~np.isin(np.asarray(claim, dtype=str), ("lost", "shared"))
+    rows &= np.array([bool(np.any(np.asarray(o) > 0)) for o in meas.observed])
+    if measurement is not None:  # one control file read for several samples: once
+        seen: set[int] = set()
+        first = np.zeros(len(meas), dtype=bool)
+        for i in np.flatnonzero(rows):
+            if int(measurement[i]) not in seen:
+                seen.add(int(measurement[i]))
+                first[i] = True
+        rows = first
+    idx = np.flatnonzero(rows)
+    if not len(idx):
+        log.info("shape misfit not measured: no usable undeuterated or fully deuterated "
+                 "control; the population test's null carries the counting noise alone")
+        return dataclasses.replace(curve, dependability=dependability(curve, None))
+    fit_cfg = dataclasses.replace(config.fit, k_min=1, k_max=1, screen=False)
+    pred: list[np.ndarray] = []
+    for start in range(0, len(idx), _SHAPE_CHUNK):
+        check_cancel(cancel)
+        part = idx[start:start + _SHAPE_CHUNK]
+        # without the noise references: with per-bin noise the reference only sets the units
+        sub = meas.select(part, drop_references=True)
+        fitted = fit_models(sub, fit_cfg, noise_curve=curve, cancel=cancel)
+        for j, p in enumerate(scaled_prediction(sub, fitted, np.arange(len(sub)), 1)):
+            pred.append(p * float(fitted.obs_scale[j]))
+    obs = [np.asarray(meas.observed[i], dtype=np.float64) for i in idx]
+    charge = meas.charges()[idx]
+    names = np.asarray(files, dtype=str)[idx]
+    plain = np.array([not f or f not in curve.file_curves() for f in names])
+    if plain.any() and curve.n_controls:  # the pre-summed route's proportional term
+        var0 = bin_noise(obs, charge, curve, files=names).variances(pred)
+        c, c_se, n_groups = presummed_c([obs[j] for j in np.flatnonzero(plain)],
+                                        [pred[j] for j in np.flatnonzero(plain)],
+                                        [var0[j] for j in np.flatnonzero(plain)])
+        if n_groups:
+            curve = dataclasses.replace(curve, c2=c * c, c2_se=2.0 * c * c_se,
+                                        c2_groups=n_groups)
+            log.info("per-bin noise: proportional term c = %.2f %% +- %.2f from the controls' "
+                     "residual beyond counting (%d groups of bright bins; this format has no "
+                     "scans)", 100 * c, 100 * c_se, n_groups)
+        else:
+            curve = dataclasses.replace(curve, c2=float("nan"), c2_se=float("nan"), c2_groups=0)
+            log.warning("per-bin noise: the proportional term cannot be measured (no scans, "
+                        "and no group of control bins bright enough): c = 0 is used, named in "
+                        "hxex info")
+    var = bin_noise(obs, charge, curve, files=names).variances(pred)
+    library = shape_library(obs, pred, var, [ion_identity(r) for r in meas.random_id[idx]])
+    checks = dependability(curve, library)
+    sizes = [np.sqrt(sum(b.variances)) for b in library.bands if b.state == "measured"]
+    log.info("shape misfit measured from %d controls in %d brightness band%s%s: the "
+             "population test's null draws it", library.n_controls, len(library.bands),
+             "s" if len(library.bands) != 1 else "",
+             f" (misfit {100 * min(sizes):.1f} to {100 * max(sizes):.1f} % of the envelope)"
+             if sizes else "")
+    for line in (c.text for c in checks if c.text):
+        log.info("noise: %s", line)
+    return dataclasses.replace(curve, shape=library, dependability=tuple(checks))
+
+
+def _dependability_part(result: RunResult, review=None) -> RunResult:
+    """The sixth check of the dependability record (:func:`hxex.misfit.controls_two_check`):
+    the share of control sets the population test (set) reads at two populations or more,
+    with the analysis's default filters; ``result`` with it in its noise curve's record (as
+    it is without the test or the curve)."""
+    curve = result.fit.noise_curve
+    if curve is None or result.population_test is None:
+        return result
+    from .analysis import SpeciesFilters
+    from .analysis.set_test import _tests_and_runs
+    from .misfit import controls_two_check
+    from .report.results import Results
+
+    try:
+        tests, _ = _tests_and_runs(Results.from_run(result, review=review),
+                                   filters=SpeciesFilters(), quiet=True)
+    except Exception as exc:  # noqa: BLE001 - the record says it was not assessed
+        log.debug("control sets not counted for the dependability record: %s", exc)
+        return result
+    two: Counter = Counter()
+    total: Counter = Counter()
+    for key, t in tests.items():
+        role = getattr(key[6], "role", "") or ""
+        if not role or t.K <= 0:
+            continue
+        total[role] += 1
+        two[role] += int(t.K >= 2)
+    check = controls_two_check(two, total)
+    if check.state == "raised":
+        log.warning("noise: %s", check.text)
+    checks = tuple(c for c in curve.dependability if c.name != "control_sets") + (check,)
+    fit = dataclasses.replace(result.fit,
+                              noise_curve=dataclasses.replace(curve, dependability=checks))
+    return dataclasses.replace(result, fit=fit)
 
 
 def _warn_own_reference(meas: Measurements, picked, config: RunConfig,
@@ -736,7 +882,6 @@ def _fit_part(
             from .noise import controls_noise
             noise_curve = controls_noise(data.bins, data.observed, data.shapes, data.role,
                                          data.charges(), data.data_id,
-                                         model_error=config.fit.noise.model_error / 100.0,
                                          measurement=measurement)
     fits: list[FitResult] = []
     tests: list[PopulationTest] = []
@@ -1629,7 +1774,7 @@ def run(
                        exclude=tuple(view_exclude)),
         picked, stored=review, source=None if raw is None else raw.source)
     noise_curve = bundle_noise(picked, measurements, config, measurement, rejected,
-                               source=None if raw is None else raw.source)
+                               source=None if raw is None else raw.source, cancel=cancel)
     if reuse and previous is not None:  # a curve hardly moved: the replaced bundle's kept
         from .reuse import kept_curve
 
@@ -1696,6 +1841,7 @@ def run(
     )
     spectra = stored if keep_spectra else None
     review = _review_for(review, fit, result.spectra_source)
+    result = _dependability_part(result, review)
     provenance = None
     if previous is not None:
         from .io.bundle import provenance_of
@@ -2337,6 +2483,8 @@ def resume_bootstrap(
         chunk_plan=chunk_plan or _plan(measurements, config, (0.0, 1.0)).record,
         fitted_with=fitted_with, controls_choice=choice_record, stage_code=stage_code,
     )
+    if testing:  # the control sets' check of the dependability record follows the new test
+        result = _dependability_part(result, review)
     if _set_k_needed(result, by_k, review, analysis):
         provenance = _resumed(provenance, "bootstrap at set K", False)
     result = _set_k_part(result, review, analysis, progress, cancel)

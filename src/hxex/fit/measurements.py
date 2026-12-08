@@ -275,3 +275,15 @@ def measurement_identity(binned: BinnedSet) -> np.ndarray:
                 if n:
                     ids[i] = f"{key}#{n}"
     return np.asarray(ids, dtype=str)
+
+
+def ion_identity(random_id: str) -> str:
+    """The ion a measurement reads, from its identity (:func:`measurement_identity`):
+    everything but the replicate, the label and the copy number (sample, peptide,
+    modification, residue range, charge, time, role). The replicates of one ion share the
+    shape misfit's draw in the population test's null (:mod:`hxex.misfit`). An id that is not
+    an identity (a spectrum id given directly) is its own ion."""
+    f = str(random_id).split("\x1f")
+    if len(f) < 10:
+        return str(random_id)
+    return "\x1f".join(f[:6] + f[7:9])

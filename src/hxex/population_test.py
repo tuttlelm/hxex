@@ -7,10 +7,13 @@ state of a peptide in one sample at one time (:mod:`hxex.analysis.set_test`).
 The statistic of a spectrum at step K (K against K + 1) is ``T = 2 (nll_K - nll_K+1)`` from its
 own fits, 0 where negative or below the precision of the losses (:func:`statistic_of`). Its
 null is simulated: data drawn from the spectrum's K-population fit with the fit's noise (the
-noise-scaled curve plus unit Gaussian noise, as the bootstrap draws it) and refitted at 1 to
-K + 1 as the run fits, ``simulations`` times; each spectrum keeps the mean and variance of its
-null draws. A set of spectra adds up their statistics and the
-moments of their nulls (independent spectra), and a gamma with those moments gives its p-value
+noise-scaled curve plus unit Gaussian noise, as the bootstrap draws it) and, where the run
+measured its shape misfit, with the smooth, correlated misfit and per-bin leftover its
+controls show at the spectrum's brightness (:mod:`hxex.misfit`, HISTORY 461), and refitted at
+1 to K + 1 as the run fits, ``simulations`` times; each spectrum keeps the mean and variance
+of its null draws, and the draws. A set of spectra adds up their statistics and the moments
+of their nulls, with the covariance of the stored draws of the replicates of one ion (which
+share the misfit's draw), and a gamma with those moments gives its p-value
 (:func:`gamma_tail`; a chi-square null is a gamma too). A spectrum or set has at least K + 1
 populations when ``p < significance`` and the added population (the smallest share of the
 K + 1 fits, averaged over the set) is at least ``min_population``; the steps run from K = 1 and
@@ -496,34 +499,57 @@ def simulate_null(
     ``rows``: data drawn from their K-population fit (noise-scaled curve plus unit Gaussian
     noise, or with per-bin noise (:attr:`FitResult.noise_curve`) each bin's own sd at the
     fitted curve, the simulations refitted with the same noise, :class:`hxex.noise.BinNoise`),
-    refitted at 1 to K + 1 with the run's fit
-    settings (no screen). Each draw is seeded
-    by ``seed``, the simulation and what the spectrum is (``random_id``), so the result does not
-    depend on the other spectra or the project's name. The refits' k-means jitter and random
-    restarts are seeded by the null spectrum's own id (``null{K}.{s}:...``), so every draw is
-    independent of the others and of the real fit's starts: a null statistic cannot be
-    recovered from the real fit's seed alone (audit 2026-11-01 Low 62). NaN where a refit
-    failed (that draw is left out; a warning says so)."""
+    refitted at 1 to K + 1 with the run's fit settings (no screen). With the run's shape
+    misfit measured (:attr:`hxex.noise.ControlsNoise.shape`) each draw's curve is first
+    multiplied by a smooth, correlated misfit of the size the run's controls show at the
+    spectrum's brightness, plus the per-bin leftover they show beyond it
+    (:func:`hxex.misfit.misfit_draw`): what a real one-population envelope does beyond the
+    noise, so that the test does not read it as a population (HISTORY 461). The replicates of
+    one ion draw that misfit from one generator by the measured shared share (the ion: the
+    measurement's identity without its replicate, :func:`hxex.fit.measurements.ion_identity`),
+    so the stored draws of a set's spectra are correlated draw by draw, which the population
+    test (set) reads (:mod:`hxex.analysis.set_test`). Each draw is seeded by ``seed``, the
+    simulation and what the spectrum is (``random_id``), so the result does not depend on the
+    other spectra or the project's name. The refits' k-means jitter and random restarts are
+    seeded by the null spectrum's own id (``null{K}.{s}:...``), so every draw is independent
+    of the others and of the real fit's starts: a null statistic cannot be recovered from the
+    real fit's seed alone (audit 2026-11-01 Low 62). NaN where a refit failed (that draw is
+    left out; a warning says so)."""
+    from .fit.measurements import ion_identity
+    from .fit.optimise import stable_keys
+    from .misfit import misfit_draw
+
     rows = np.asarray(rows, dtype=np.int64)
     cfg = dataclasses.replace(fit.config, k_min=1, k_max=k + 1, screen=False,
                               noise=NoiseConfig(model="gaussian", sd=1.0, percent=None,
                                                     estimate=None))
     pred = scaled_prediction(data, fit, rows, k)
     keys = data.random_keys()[rows]
+    ion_keys = stable_keys([ion_identity(r) for r in data.random_id[rows]])
     bins = [data.bins[i] for i in rows]
     shapes = [data.shapes[i] for i in rows]
     n_max = data.n_max[rows]
     sd = [np.ones(len(b)) for b in bins]  # noise sd of every bin, in the scaled units
     noise = None
+    library = None
     if fit.noise_curve is not None:
         noise = bin_noise([data.observed[i] for i in rows], data.charges()[rows],
                           fit.noise_curve, files=data.files()[rows]).scaled(fit.obs_scale[rows])
         sd = [np.sqrt(v) for v in noise.variances(pred)]
+        library = fit.noise_curve.shape
+    tops = [float(np.max(data.observed[i], initial=0.0)) for i in rows]
     out = np.full((len(rows), n_sim), np.nan)
     for s in range(n_sim):
         check_cancel(cancel)
-        observed = [curve + w * np.random.default_rng([seed, 11, k, s, int(key)]).standard_normal(
-            len(curve)) for curve, key, w in zip(pred, keys, sd, strict=True)]
+        observed = []
+        for curve, key, ion, w, top in zip(pred, keys, ion_keys, sd, tops, strict=True):
+            g = np.random.default_rng([seed, 11, k, s, int(key)])
+            e = g.standard_normal(len(curve))
+            misfit = None
+            if library is not None:
+                misfit = misfit_draw(curve, library, top, g,
+                                     np.random.default_rng([seed, 12, k, s, int(ion)]))
+            observed.append((curve if misfit is None else curve * misfit) + w * e)
         # a draw of a nearly empty spectrum may have no signal at all: no K can be judged on
         # it, so that draw is left out for it (NaN), as a failed refit is
         live = np.array([bool(np.any(o > 0)) for o in observed])

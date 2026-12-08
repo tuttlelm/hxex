@@ -963,6 +963,19 @@ Planned, not built:
    lost-signal zone (bins below 1-2 % of the tallest peak) and outliers in one replicate
    (steps 2-3 of the noise plan). The counting scale from a run's own scans, one curve per
    scan file, which the Orbitrap needs (its residual-route b1 is 15 times too large): item 43.
+   **The model-error term retired** (2026-12-07, HISTORY 460 and 461; the noise study of
+   2026-12-01 to 2026-12-07, owner's decisions in the private plan `arm3s.md`): the weights
+   hold the scan-to-scan noise alone (`a2 + (z b1 + c2 I) F` at the fit's own prediction,
+   held fixed per step: the counting-only quasi-likelihood), no log-variance term in the
+   loss; a pre-summed run reads its proportional term `c` from the controls' residual beyond
+   counting, or runs with `c = 0` named as a fallback; the reproducible shape misfit of real
+   envelopes is measured per run from its controls by brightness band (`hxex.misfit`) and
+   carried by the population test's null (smooth, correlated across bins, shared by an ion's
+   replicates in the set test, plus the per-bin leftover), not by the weights; a per-run
+   dependability record says what was measured and what stood in. The 9 % allowance had made
+   the error bars 2-5 times too large against the scan halves and let a K = 1 fit inflate on
+   a bimodal spectrum (HISTORY 291); `[run.fit.noise] model_error` is read with a warning and
+   ignored.
 14. **Audit of 2026-10-28** (seven reviewers; no Critical finding, nine High, 21 Medium, about
    40 Low, 27 questions). Findings, the owner's decisions of 2026-10-29 and the agreed order
    (Sessions A to D) are in `docs/AUDIT_2026-10-28.md`. Done: Session A (HISTORY 192), B
@@ -2521,8 +2534,11 @@ Planned, not built:
 43. **The noise of a run from its own scans: one curve per scan file** (owner, 2026-11-24:
    the Orbitrap's noise must come from one run, not from replicate undeuterated injections,
    which are expensive and often absent; scans within a run may serve, replicate pairs at most
-   a check. Measured 2026-11-24, HISTORY 449; design draft below for the owner to review,
-   nothing built).
+   a check. Measured 2026-11-24, HISTORY 449; design draft below for the owner to review;
+   built 2026-11-24, HISTORY 451. Since 2026-12-07 the noise stage also measures, from one
+   K = 1 fit of the run's usable controls, the pre-summed route's proportional term and the
+   shape misfit the population test's null draws, with a per-run dependability record:
+   HISTORY 461 and item 13).
    - *What was measured* (the private record: `analysis_examples/noise_model/scan_split`).
      Every spectrum of three bundles was summed again from its scan file in two interleaved
      halves (the odd and the even scans of its retention window, with the run's own summing,

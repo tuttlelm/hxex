@@ -299,6 +299,17 @@ def run_config_from(data: Mapping) -> RunConfig:
         data = {**data, "picker": {k: v for k, v in picker.items() if k != "recentre"}}
     if isinstance(data.get("picker"), Mapping):
         data = {**data, "picker": _without_window_max(data["picker"])}
+    fit = data.get("fit")
+    if isinstance(fit, Mapping) and isinstance(fit.get("noise"), Mapping) \
+            and "model_error" in fit["noise"]:
+        # the model-error allowance left the fit's weights (HISTORY 461): the file is read
+        # without it, so that a project made before still runs
+        log.warning("[run.fit.noise] model_error = %s: no longer a setting (the fit's weights "
+                    "hold the scan-to-scan noise alone, and the population test allows for "
+                    "the measured shape misfit instead); it is ignored. Delete the line",
+                    toml_value(fit["noise"]["model_error"]))
+        data = {**data, "fit": {**fit, "noise": {k: v for k, v in fit["noise"].items()
+                                                 if k != "model_error"}}}
     if "undeut_time" in data:
         raise ProjectError("[run] undeut_time: the controls are no longer identified by a time; "
                            "the undeuterated controls (the noise references) are the spectra "
@@ -2007,18 +2018,15 @@ _COMMENTS: dict[str, str] = {
     "run.fit.noise.n_eff": "poisson: effective counts in the tallest peak (false: percent)",
     "run.fit.noise.estimate": '"controls" (the default): every bin its own noise, measured '
                               "from each scan file's own scans (pre-summed formats: from the "
-                              "undeuterated controls), plus model_error (guide: The noise "
-                              'model); "replicates": estimate each series\' noise from '
+                              "undeuterated controls), and the shape misfit the population "
+                              "test allows for, from the controls (guide: The noise model); "
+                              '"replicates": estimate each series\' noise from '
                               "its replicate spectra; false: one sd per spectrum, the level "
                               'above (needed with model = "poisson")',
     "run.fit.noise.min_replicated": "estimate: fewest time points with two or more replicates",
     "run.fit.noise.min_share": "estimate: smallest share of a spectrum's intensity a bin needs",
     "run.fit.noise.outlier_score": "estimate: a replicate scoring above this is left out and "
                                    "flagged noise_outlier",
-    "run.fit.noise.model_error": 'estimate = "controls": allowance for model error, percent of '
-                                 "each bin's fitted intensity; lower: smaller errors and more "
-                                 "spectra split into populations, higher: larger errors and "
-                                 "fewer",
     "run.fit.backend.device": '"auto" (CUDA if available, else CPU), "cpu", "cuda" or "cuda:N"',
     "run.fit.backend.dtype": '"auto" (float32), "float32" or "float64" (the last digits)',
     "run.bootstrap.n_boot": "resamples of every measurement: 20 gives usable standard errors; "
@@ -2222,8 +2230,10 @@ _SECTION_COMMENTS: dict[str, str] = {
                "the criterion; with k_min and k_max equal, that number only.",
     "run.fit.noise": "Noise model and level of the fit (guide: noise-model.md). The level "
                      "sets the loss scale and the model selection. By default (estimate = "
-                     '"controls") every bin has its own noise, measured from the undeuterated '
-                     "controls; estimate = false gives one sd per spectrum.",
+                     '"controls") every bin has its own noise, measured from each scan '
+                     "file's scans or from the undeuterated controls, and the population "
+                     "test allows for the shape misfit the controls show; estimate = false "
+                     "gives one sd per spectrum.",
     "run.fit.backend": "Where the fit runs: the CPU, or a CUDA graphics card when there is one.",
     "run.bootstrap": "Standard errors and intervals from resampled refits of every "
                      "measurement (guide: statistics.md). Slow: most of a run's time.",

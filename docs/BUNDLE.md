@@ -149,14 +149,25 @@ version), `noise_curve`
 (with `[run.fit.noise] estimate = "controls"`, the default since 2026-10-31, when the data
 measured it: the per-bin noise the fit used, `b1` (the run's counting scale: the median of the
 scan files' where files were measured, else the undeuterated controls'),
-`b1_se`, `model_error` (a share), `onset` (null: none), `n_controls`, `n_series` (0 when no
+`b1_se`, `onset` (null: none), `n_controls`, `n_series` (0 when no
 controls route was used), `by_sample` (`sample`, `b1`, `b1_se`, `n_series`; the controls route
 only), `files` (since 2026-11-24, PLAN Next steps 43: one entry per scan file with its own curve
 `a2 + z b1 I + c2 I^2` from its own scans: `file`, `route` (`split`: the odd and even halves of
 each spectrum's scans; `scans`: a kinetics run's neighbouring scans), `a2`, `b1`, `c2`, `a2_se`,
 `b1_se`, `c2_se`, `n_spectra`, `n_bins`, `floor_recorded` (the floor is the recorded scan
-noise: a reduced-profile file); absent before: every spectrum took `b1`) and `unmeasured` (scan
-files without a curve, `[name, why]`, whose spectra take `b1`); `hxex.noise.ControlsNoise`),
+noise: a reduced-profile file); absent before: every spectrum took `b1`), `unmeasured` (scan
+files without a curve, `[name, why]`, whose spectra take `b1`), and, since 2026-12-07 (HISTORY
+461): `c2`, `c2_se`, `c2_groups` (the proportional term of the spectra without a file curve,
+from the controls' residual beyond counting in the bright bins; null `c2`: not measurable, 0
+used), `shape` (the run's shape misfit by brightness band, what the population test's null
+draws: `n_controls` and `bands`, each with `low`, `high` (null: no upper limit), `n`,
+`n_replicated`, `mean` and `variances` (the three Legendre components: tilt, flattened top,
+skew), `shared`, `perbin_sd`, `perbin_shared`, `excess_sd`, `lag1_real`, `lag1_draw`;
+`hxex.misfit.ShapeLibrary`) and `dependability` (one entry per check of what the noise stage
+measured and what stood in: `name`, `state`, `text`, `numbers`; `hxex.misfit.Check`). The
+`model_error` and `model_error_at` keys of records written before 2026-12-07 are not read
+(such fits were made by other fitting code and are fitted again on the next run);
+`hxex.noise.ControlsNoise`),
 `stages` (one entry per stage of the run, `read`, `pick`,
 `noise`, `fit`, `population_test`, `correction`, `bootstrap`, each with `code` (the
 fingerprint of the code that made it, `hxex._engine`: the read's from the read plan, the

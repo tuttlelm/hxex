@@ -34,8 +34,9 @@ a short text file.
   `multimodal`, or `maximum`), and how your own settings combine with it.
 - [Statistics: fits, bootstrap, replicates, and controls](statistics.md): what the fits
   alone tell you, what the bootstrap adds, and the role of replicates and controls.
-- [The noise model](noise-model.md): one noise level per spectrum, or noise per bin measured
-  from your controls (opt-in), and what its `model_error` setting does.
+- [The noise model](noise-model.md): noise per bin measured from your own scans or controls
+  (the default), the shape misfit the population test allows for, what the run could and
+  could not measure, and the older one level per spectrum.
 - [The population test](population-test.md): how many populations each spectrum, peptide,
   and residue has, decided by one calibrated test, and the checks that keep other species out.
 - [Controls and times](controls.md): undeuterated and fully deuterated controls, a time point as

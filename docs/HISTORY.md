@@ -12303,3 +12303,139 @@ CSVs or mzML if wanted.
     the project route through hxex's read stage; the refusal of a gain-type run). Record:
     hxex_private/analysis_examples/saturation_correction (README); the study behind it:
     hxex_private/analysis_examples/fitting_study (A1, A3, "Brightness in ions").
+460. **The noise study of 2026-12-01 to 2026-12-07: what the model-error term stood for,
+    and the decision** (owner's decisions of 2026-12-03, 2026-12-04, 2026-12-05 and 2026-12-07;
+    the record in hxex_private/analysis_examples/noise_model/noise_model_findings_2026-12-03.md
+    with its addendum, the plans fitting_study.md, arm3s.md and dependability_report.md, the
+    study folders fitting_study, arm3m_real and arm3s, and the verified literature section
+    "Addendum 2026-12-06" of noise_model/literature/noise_literature.md; nothing in hxex
+    changed by this item: the build is the next). Findings: (1) the counting noise is right
+    (HISTORY 451); the 9 % model-error term in the weights (HISTORY 191, 291, 293) was
+    justified by error calibration against labelled replicates alone, which differ by their
+    labelling time as well (an intermediate precision condition, not the fit's error); against
+    the two halves of each spectrum's scans, which share everything but the noise, it made the
+    K = 1 error bars 2-5 times too large on every dataset, and it let a K = 1 fit inflate to
+    1.3-3 times a bimodal spectrum (291's own defect). This corrects the K-based reading of
+    items 188 and 189: the term stood for a SMOOTH, reproducible shape misfit of real envelopes
+    (a flattened top, a tilt, a skew, shared by an ion's replicates), not for noise. (2) Where
+    that misfit is physical and recoverable it belongs in the forward model: the Waters
+    distortion depends on the acquisition, not the sample (a 2020 SYNAPT G2-Si compresses
+    bright points and invents second populations, a 2023 G2-S reads them high and hides real
+    ones; HISTORY 459's tool undoes the first kind), the ceilings are in ions (one ion adds
+    14-20 units to a drift-bin point; the distortion starts at 100-200 ions per point per
+    scan), and the distortion leaves the uptake values alone when every charge state has its
+    own undeuterated and fully deuterated control, but changes the K > 1 fit values (shares and
+    positions). (3) Of the arms tested on five datasets (the observed-anchored variance; an
+    amplitude cap; counting-only weights with no misfit in the null; with an independent
+    per-bin misfit in the null; with the misfit in the weights at its measured size), only
+    counting-only weights with the misfit in the population test's null kept the error bars
+    right by the scan halves and the control sets at two at their former level: the smooth
+    part sized per run from the run's controls by brightness band and drawn correlated across
+    bins and shared by an ion's replicates in the set test (an independent per-bin draw could
+    not reproduce the real extra twos: a free K = 1 fit absorbs most of a smooth shape, none of
+    a per-bin one), the per-bin leftover beyond the file's full curve beside it (the hybrid
+    null: its gain on the benchmark was the file's c2 counted twice, real on the Orbitrap and
+    on a pre-summed dataset until that dataset got its own c). (4) A pre-summed format reads
+    its proportional term from the controls' residual beyond counting in the bright bins (3.2
+    against 3.6 % from the scan halves of the same injections on a dataset recorded in both
+    formats; 0 where the halves say 0.3 %). Decisions (owner): counting-only quasi-likelihood
+    weights with the file's full curve, var = a2 + (z b1 + c2 I_obs) mu, no model-error term,
+    no log-variance term; the correlated misfit in the null, sized per run from the controls,
+    shared per ion in the set test (supersedes "no shared null" of 2026-12-03 and 189's
+    objection to a per-run allowance); a run that cannot measure c runs with c = 0 as a named
+    fallback, no borrowed value; a per-run dependability report; calibration judged by scan
+    halves and charge states, never labelled replicates; the approach justified in writing
+    before building (the literature addendum, verified against the primary texts the owner
+    supplied: quasi-likelihood and the GLM overdispersion caveat, the discrepancy as a
+    correlated process, the mixture bootstrap LRT with an empirical null, the two-level
+    bootstrap for the shared share, split halves as a precision condition). Open: profile fit as
+    its own arm afterwards; the drift union for DRE runs; combine_charges default (decision 7
+    of the plan, not changed here).
+461. **The model-error term leaves the weights; the population test's null carries the
+    run's shape misfit** (2026-12-07; the build of the previous item, plans/arm3s.md step 6;
+    branch arm3s). Weights: `hxex.noise.BinNoise` is now `max(base * F + offset, floor)` with
+    `base = z b1 + c2 I_obs` and `offset = a2` of the file's curve (0 without one), evaluated
+    at the fit's own prediction F and held fixed per step (`model.mixture.predicted_variance`,
+    the polish's `_Noise`); the loss is the weighted sum of squares, no log-variance term;
+    `NoiseConfig.model_error` and `ControlsNoise.model_error` / `model_error_at` are gone (a
+    project file that still gives the setting is read with a warning and without it; a record
+    that still holds the keys reads without them, and such fits are made again on the next run,
+    as the engine fingerprint changed). Pre-summed route: `ControlsNoise.c2`, `c2_se`,
+    `c2_groups` from `hxex.misfit.presummed_c` (the controls' K = 1 residual beyond counting,
+    log-spaced intensity groups of at least 20 bins from 1,000 by a factor 1.5, the
+    bin-weighted mean of excess / mean(fit^2) over the groups whose mean fit is 40,000 or more;
+    NaN = the c = 0 fallback). Noise stage (`pipeline.bundle_noise` -> `_shape_part`): one K = 1
+    fit of the usable undeuterated and fully deuterated controls (loose screens passed, not
+    rejected, on their own m/z and peaks, with signal, copies once; the run's fit settings at
+    `k_max` 1, in chunks of 4,000) gives the pre-summed c, then the shape library measured
+    beyond the full curve with it (`hxex.misfit.shape_library`: per control the relative
+    residual on the bins at 5 % of the fit's top, at least 6, projected on three orthonormal
+    Legendre polynomials of the envelope position, the midpoint quantile of the fitted curve;
+    per brightness band of the tallest bin, bands a factor of three wide from the dimmest
+    control up (edges at 1,000 times powers of three, whatever the instrument's units), thin
+    ones merged so that each holds at least 20 controls (equal-count bands, tried first, put
+    every control of the intact-peptide benchmark above 134,000 into one band and averaged
+    the brightest controls' flattened top away: 11.5 against 9.2 % of the brightest fully
+    deuterated spectra at two): the median coefficients, their robust variances beyond counting (1.4826 MAD
+    squared minus the median counting variance), the shared share from ions with two or more
+    replicates (NaN below 5 such ions: every draw shared), the per-bin leftover's robust sd
+    beyond counting and its shared share, the whole excess per bin, and the lag-1 correlation of
+    the residuals against the smooth draw's), and the dependability record
+    (`hxex.misfit.dependability`); the sixth check, the control sets at two after the 0.5 D
+    rule, is added at the run's end and after `hxex run` adds a test
+    (`pipeline._dependability_part`; raised above 5 %, warned). Null
+    (`population_test.simulate_null`): each draw's curve times `1 + sum_k a_k c_k(x)` with
+    `a_k ~ N(mean_k, v_k)` of the spectrum's band, `a = sqrt(s) a_ion + sqrt(1 - s) a_spectrum`
+    from the ion's own generator (`fit.measurements.ion_identity`: the identity without
+    replicate, label and copy number; seeded `[seed, 12, k, s, ion]`), plus the per-bin
+    leftover shared likewise, clipped at 0, then the counting noise; a band with fewer than 20
+    controls draws an independent per-bin misfit of its measured excess, one with fewer than 5
+    takes the nearest measured band's, a run without controls draws the noise alone. Set test
+    (`analysis.set_test._one_set`): the summed variance gains twice the covariance of the stored
+    draws of each pair of spectra of one ion (`_ion_covariance`; the set key with the charge
+    state), the independent sum otherwise (so a bundle made with the independent null reads as
+    before). Record: manifest `noise_curve.c2/c2_se/c2_groups`, `noise_curve.shape` and
+    `noise_curve.dependability` (docs/BUNDLE.md); `hxex info` rows `shape misfit` and `noise
+    checks`, `hxex check` a `noise` line per project; the Run tab's noise mark shows the record's
+    sentences; `hxex analyse` and the window repeat the two states that read like warnings,
+    `proportional_noise_fallback` and `controls_two_raised` (the flags dictionary, family
+    "population", level run). Reuse (`hxex.reuse.kept_curve`): the bundle's c2 kept within 1 %
+    like b1, the bundle's shape library kept when every band is within 1 % (else the nulls are
+    drawn again: `reused_fits` drops the kept test). `_engine.ENGINE` gains `misfit.py`. Guide:
+    noise-model.md rewritten (the shape misfit, what the run could and could not measure),
+    population-test.md's formulas, settings.md and flags.md regenerated; docs/ANALYSIS.md and
+    PLAN items 13 and 43. Tests: tests/test_misfit.py (the basis and positions, a synthetic
+    library recovering a flattened top, its sharing and the band states, the draw's smoothness,
+    sharing and fallbacks, the pre-summed c, the set test's covariance, the ion identity, the
+    null's correlation between an ion's replicates, the dependability states, the retired
+    setting's warning); the noise tests rewritten for the new weights (HISTORY 291's case
+    still sits on the tall envelope). Built check (the private README `analysis_examples/arm3s`
+    "Built check"; every study dataset run again with a pinned copy of the branch, every arm
+    scored by the built set test): the tool-corrected tutorial data reproduce the prototype's
+    hybrid null (control sets at two 0.8 / 2.3 against 1.7 / 1.6 %, labelled sets 29.8
+    against 31.7 %; the scan halves put the K = 1 errors at 0.9-1.3 and the K = 2 positions
+    and share at 0.9-1.05 of the halves' scatter, where the 9 % allowance gave 0.2-0.6); the
+    intact-peptide benchmark from its mzML within two points (undeuterated / fully deuterated
+    control sets 0.6 / 3.1 against 0.8 / 1.4 %, labelled 32.0 against 30.7 %, the brightest
+    fully deuterated spectra 10.6 against 9.2 % at two; same error calibration) with one
+    measured difference: the build measures the library beyond the fit the run itself makes
+    (the file's proportional term in the weights), which absorbs the brightest controls'
+    flattened top the prototype's counting-only fits left (4.4 % at > 3e5) and leaves a
+    per-bin leftover of 4-6 % instead, the self-consistent choice; the same benchmark from
+    its SpecExport reproduces the prototype within a point with the proportional term the run
+    measures itself (3.22 against the study's 3.17 %; sets 1.0 / 0.9 / 28.6 against 1.0 /
+    1.1 / 28.3 %); the private noisy unimodal set likewise (c 2.71 against 2.72 %; sets 1.5 /
+    3.8 / 2.8 against 1.5 / 3.0 / 3.1 %); the known-answer set, with 17 controls, draws the
+    thin-band per-bin misfit and the c = 0 fallback, both named: K correct 82.1 % against
+    the old allowance's 84.3 % (true ones read as two 2 of 90, the fewest of any arm; true
+    twos read as one 39 against 37), no control set at two. The equal-count bands tried first
+    put the benchmark's controls above 134,000 into one band and lost the brightest controls'
+    flattened top (11.5 against 9.2 % of the brightest fully deuterated spectra at two): the
+    factor-of-three bands replaced them. The Orbitrap digest, read without the per-scan cut
+    (main has fragment-only cut fits; the cut arm follows the ms1-cut rebase): the controls'
+    misfit is per-bin and large (15-18 % in the middle bands, the uncut reduced-profile
+    misfit of item 449), so the null forgives more than the cut arms' (fully deuterated
+    spectra at two 10.2 against the cut hybrid's 13.7 %, labelled sets 4.8 against 8.5 %),
+    and the sixth check is raised as designed (5.5 / 7.0 % of the undeuterated / fully
+    deuterated control sets at two: the digest's identity problem, PLAN 34), named in `hxex
+    info`, the Run tab and the analyse warning.

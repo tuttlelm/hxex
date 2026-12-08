@@ -1831,6 +1831,29 @@ def _with_pooled_identities(tables: dict, runs: Mapping) -> dict:
     return out
 
 
+def dependability_warnings(results) -> list[tuple[str, str]]:
+    """The states of the runs' noise records that change how the comparisons' p-values and
+    errors should be read (``(run name, sentence)``; :func:`hxex.misfit.flagged_states`): the
+    proportional noise term that could not be measured, and control sets reading two
+    populations more often than expected. The window's Analysis page and ``hxex analyse``
+    repeat them once."""
+    from ..misfit import flagged_states
+
+    runs = getattr(results, "runs", results)
+    items = runs.items() if isinstance(runs, Mapping) else [("", runs)]
+    out = []
+    for name, r in items:
+        curve = getattr(getattr(r, "fit", None), "noise_curve", None)
+        if curve is None:
+            continue
+        flagged = set(flagged_states(curve.dependability))
+        for check in curve.dependability:
+            if ((check.name == "proportional_noise" and "proportional_noise_fallback" in flagged)
+                    or (check.name == "control_sets" and "controls_two_raised" in flagged)):
+                out.append((name, check.text))
+    return out
+
+
 def write_analysis(
     results,
     config: AnalysisConfig,
@@ -1891,6 +1914,9 @@ def write_analysis(
     note = provisional_note(read)
     if note and total:
         log.warning("%s", note)
+    if total:  # what the noise stage could not measure, or measured as raised (HISTORY 461)
+        for name, line in dependability_warnings(read):
+            log.warning("%snoise: %s", f"{name}: " if name else "", line)
     with replace_outputs(directory, names, made=made) as written:
         for name, cols in tables.items():
             check_cancel(cancel)

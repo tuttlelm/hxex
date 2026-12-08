@@ -57,20 +57,19 @@ def controls(n_series=40, b1=8.0, a2=0.0, charges=(1, 2, 3), seed=0, sample=None
 
 def test_the_counting_scale_is_recovered_with_charge():
     bins, observed, shapes, role, charge, data_id, _ = controls(n_series=120)
-    curve = controls_noise(bins, observed, shapes, role, charge, data_id, model_error=0.09)
+    curve = controls_noise(bins, observed, shapes, role, charge, data_id)
     assert curve is not None
     assert curve.b1 == pytest.approx(8.0, rel=0.15)  # about 5 % high on average
     assert curve.n_series == 120 and curve.n_controls == 360 and np.isinf(curve.onset)
     assert np.isfinite(curve.b1_se) and curve.b1_se < 0.25 * curve.b1
     # without the charges the scale would be off: the variance grows with z
-    flat = controls_noise(bins, observed, shapes, role, np.ones(len(bins)), data_id,
-                          model_error=0.09)
+    flat = controls_noise(bins, observed, shapes, role, np.ones(len(bins)), data_id)
     assert flat.b1 > 1.5 * curve.b1
 
 
 def test_too_few_series_gives_none():
     bins, observed, shapes, role, charge, data_id, _ = controls(n_series=4)
-    assert controls_noise(bins, observed, shapes, role, charge, data_id, model_error=0.09) is None
+    assert controls_noise(bins, observed, shapes, role, charge, data_id) is None
 
 
 def test_a_sample_with_another_counting_scale_is_named():
@@ -80,8 +79,7 @@ def test_a_sample_with_another_counting_scale_is_named():
     # sample B: eight times the counting noise of sample A
     data = controls(n_series=60, sample=sample, b1_of=lambda s: 64.0 if s >= 30 else 8.0)
     bins, observed, shapes, role, charge, data_id, samples = data
-    curve = controls_noise(bins, observed, shapes, role, charge, data_id, model_error=0.09,
-                           sample=samples)
+    curve = controls_noise(bins, observed, shapes, role, charge, data_id, sample=samples)
     by = {s.sample: s for s in curve.by_sample}
     assert set(by) == {"A", "B"} and by["B"].b1 > 2 * by["A"].b1
     assert [s.sample for s in curve.disagreeing_samples()] == ["B"] or \
@@ -101,7 +99,7 @@ def test_bright_distorted_controls_are_left_out_above_the_onset():
         charge.append(2)
         data_id.append(100)
     assert distortion_onset(bins, observed, shapes, role) == 2e6
-    curve = controls_noise(bins, observed, shapes, role, charge, data_id, model_error=0.09)
+    curve = controls_noise(bins, observed, shapes, role, charge, data_id)
     assert curve.onset == 2e6 and curve.n_controls == 90
 
 
@@ -111,21 +109,20 @@ def test_a_control_read_for_several_samples_counts_once_in_the_curve():
     controls): with ``measurement`` the bundle's curve, its error, its counts, and its onset
     are those of the controls read once; each sample's own curve keeps its own controls."""
     bins, observed, shapes, role, charge, data_id, _ = controls(n_series=40)
-    once = controls_noise(bins, observed, shapes, role, charge, data_id, model_error=0.09)
+    once = controls_noise(bins, observed, shapes, role, charge, data_id)
     m = len(bins)
     copies = [list(x) * 3 for x in (bins, observed, shapes, role, charge)]
     ids = [d + 1000 * k for k in range(3) for d in data_id]  # each sample its own series
     samples = [name for name in "ABC" for _ in range(m)]
     measurement = [i for _ in range(3) for i in range(m)]
-    curve = controls_noise(*copies, ids, model_error=0.09, sample=samples,
-                           measurement=measurement)
+    curve = controls_noise(*copies, ids, sample=samples, measurement=measurement)
     assert curve.b1 == pytest.approx(once.b1) and curve.b1_se == pytest.approx(once.b1_se)
     assert (curve.n_controls, curve.n_series) == (once.n_controls, once.n_series) == (120, 40)
     assert [(s.sample, s.n_series) for s in curve.by_sample] == [("A", 40), ("B", 40),
                                                                   ("C", 40)]
     assert all(s.b1 == pytest.approx(once.b1) for s in curve.by_sample)
     # counted three times, the copies would claim three times the series and a smaller error
-    thrice = controls_noise(*copies, ids, model_error=0.09)
+    thrice = controls_noise(*copies, ids)
     assert (thrice.n_controls, thrice.n_series) == (360, 120)
     # a band of bright, compressed controls made of 5 controls read 3 times: no onset once
     # they count once (a band needs 10 controls)
@@ -163,8 +160,10 @@ def test_dim_controls_that_read_flattened_are_no_onset():
     assert np.isinf(distortion_onset(*join(band(1e4, heavy=1.5), bright)))  # nothing matched
 
 def test_bin_variances_follow_the_curve_with_a_floor():
-    curve = ControlsNoise(b1=5.0, model_error=0.1, onset=np.inf, n_controls=10, n_series=5,
-                          b1_se=0.5)
+    """The pre-summed route's variance ``z b1 I + c2 I^2`` at the observed intensity, smoothed
+    over three bins, with the relative floor; a curve without a measured ``c`` uses 0."""
+    curve = ControlsNoise(b1=5.0, onset=np.inf, n_controls=10, n_series=5, b1_se=0.5,
+                          c2=0.1 ** 2, c2_se=0.001, c2_groups=3)
     y = np.array([0.0, 0.0, 1000.0, 1000.0, 1000.0, 0.0, 0.0])
     (var,) = bin_variances([y], [2.0], curve)
     at = np.convolve(y, np.ones(3) / 3, mode="same")
@@ -175,18 +174,27 @@ def test_bin_variances_follow_the_curve_with_a_floor():
     (var,) = bin_variances([np.array([1000.0, 300.0, 50.0, 5.0, 0.0])], [2.0], curve)
     assert var[0] == pytest.approx(2 * 5 * 650 + (0.1 * 650) ** 2)
     assert ControlsNoise.from_dict(curve.to_dict()) == curve
+    # not measurable (the fallback): the counting term alone
+    plain = dataclasses.replace(curve, c2=float("nan"), c2_groups=0)
+    assert plain.c2_used == 0.0
+    (var,) = bin_variances([y], [2.0], plain)
+    np.testing.assert_allclose(var, np.maximum(2 * 5 * at, 25.0))
+    assert ControlsNoise.from_dict(plain.to_dict()) == plain
 
 
 def test_noise_config_checks_the_new_settings():
-    assert NoiseConfig(estimate="controls").model_error == 9.0
     with pytest.raises(ValueError, match="gaussian"):
         NoiseConfig("poisson", percent=3.0, estimate="controls")
-    with pytest.raises(ValueError, match="model_error"):
-        NoiseConfig(estimate="controls", model_error=-1.0)
     with pytest.raises(ValueError, match="estimate"):
         NoiseConfig(estimate="pairs")
-    cfg = NoiseConfig(estimate="controls", model_error=7.0)
+    cfg = NoiseConfig(estimate="controls")
     assert NoiseConfig.from_dict(cfg.to_dict()) == cfg
+    # the model-error allowance is no longer a setting (HISTORY 461): a record that still
+    # gives it is read without it, and the class has no such field
+    assert not hasattr(cfg, "model_error")
+    assert NoiseConfig.from_dict({**cfg.to_dict(), "model_error": 9.0}) == cfg
+    with pytest.raises(TypeError):
+        NoiseConfig(estimate="controls", model_error=7.0)
 
 
 def spectra(n=24, seed=0):
@@ -299,13 +307,29 @@ def test_a_run_measures_the_curve_once_and_the_bundle_keeps_it(tmp_path):
     assert parts.fit.noise_curve == curve
     np.testing.assert_array_equal(parts.fit.selected_K, res.fit.selected_K)
     with open_bundle(tmp_path / "b") as b:
-        assert b.fit().noise_curve == curve
+        stored = b.fit().noise_curve
+        assert stored == curve
         text = _noise_curve_text(b.fit())
-        assert text.startswith("per bin, z x b1 x I + (9 % of the fit)^2") and "S " in text
-    # a curve recorded before HISTORY 291 put the model error at the observed intensity
-    old = dataclasses.replace(curve, model_error_at="observed")
-    assert _noise_curve_text(dataclasses.replace(res.fit, noise_curve=old)).startswith(
-        "per bin, z x b1 x I + (9 % of I)^2")
+        assert text.startswith("per bin, z x b1 x I at the fit, with b1 = ") and "S " in text
+        # the noise stage's other measurements (HISTORY 461) are in the record: these short
+        # undeuterated envelopes have fewer than six bins at 5 % of the top, so no control
+        # measures the shape misfit (the null then carries the counting noise alone, named),
+        # and no group of control bins is bright enough for the pre-summed proportional term
+        # (the named fallback)
+        assert stored.shape == curve.shape and stored.dependability == curve.dependability
+        assert b.manifest["noise_curve"]["shape"]["bands"] == []
+    assert "no proportional term (not measurable" in text
+    assert curve.shape is not None and curve.shape.bands == ()
+    assert curve.c2_groups == 0 and curve.c2_used == 0.0
+    states = {c.name: c.state for c in curve.dependability}
+    assert states["shape_bands"] == "empty" and states["proportional_noise"] == "fallback"
+    from hxex.cli import _noise_checks_text, _shape_text
+    from hxex.misfit import flagged_states
+
+    assert flagged_states(curve.dependability) == ["proportional_noise_fallback"]
+    assert "no shape misfit measured" in _noise_checks_text(res.fit)
+    assert "proportional noise not measurable" in _noise_checks_text(res.fit)
+    assert _shape_text(res.fit).startswith("none measured")
 
 
 def test_a_copied_replicate_is_refused_and_shared_controls_count_once():
@@ -376,12 +400,18 @@ def test_info_describes_the_constant_noise_and_unmeasured_samples():
     few = fit_models(data, fit_config(estimate="controls"))  # four series: too few
     assert few.noise_curve is None
     assert "too few undeuterated controls" in _noise_curve_text(few)
-    curve = ControlsNoise(b1=8.0, model_error=0.09, onset=np.inf, n_controls=30, n_series=10,
+    curve = ControlsNoise(b1=8.0, onset=np.inf, n_controls=30, n_series=10,
                           b1_se=0.5, by_sample=(SampleNoise("A", 8.2, 0.7, 6),
                                                 SampleNoise("B", np.nan, np.nan, 4)))
     text = _noise_curve_text(dataclasses.replace(fit, noise_curve=curve))
     assert text.endswith("b1 by sample: A 8.2 +- 0.7, B not measured (4 series)")
+    assert "no proportional term (not measurable" in text
     assert curve.disagreeing_samples() == []
+    # with the pre-summed proportional term measured
+    with_c = dataclasses.replace(curve, c2=0.032 ** 2, c2_se=2 * 0.032 * 0.004, c2_groups=5)
+    text = _noise_curve_text(dataclasses.replace(fit, noise_curve=with_c))
+    assert text.startswith("per bin, z x b1 x I + (3.2 % of I)^2 at the fit, with b1 = 8")
+    assert "c = 3.2 % +- 0.4 from 5 groups of bright control bins" in text
 
 
 def test_curves_with_unmeasured_values_are_equal_across_instances():
@@ -391,20 +421,26 @@ def test_curves_with_unmeasured_values_are_equal_across_instances():
 
     def curve():
         nan = float("nan")
-        return ControlsNoise(b1=2.0, model_error=0.09, onset=float("inf"), n_controls=30,
-                             n_series=12, b1_se=nan, by_sample=(SampleNoise("S", nan, nan, 3),))
+        return ControlsNoise(b1=2.0, onset=float("inf"), n_controls=30, n_series=12,
+                             b1_se=nan, by_sample=(SampleNoise("S", nan, nan, 3),))
 
     a, b = curve(), curve()
     assert a == b and hash(a) == hash(b) and a == ControlsNoise.from_dict(a.to_dict())
-    assert a != ControlsNoise(b1=2.5, model_error=0.09, onset=float("inf"), n_controls=30,
-                              n_series=12)
+    assert a != ControlsNoise(b1=2.5, onset=float("inf"), n_controls=30, n_series=12)
+    # the shape misfit and the dependability record do not change a fit: not compared
+    from hxex.misfit import Check, ShapeLibrary
+
+    c = dataclasses.replace(a, shape=ShapeLibrary((), 0), dependability=(Check("x", "y"),))
+    assert c == a and c != dataclasses.replace(a, c2=0.001)
 
 
-def test_the_model_error_follows_the_fit_not_the_spectrum():
-    """HISTORY 291 (owner, 2026-11-05: "the fit is clearly wrong"): an undeuterated spectrum with
-    a tall envelope at 0 D and a far smaller one at 7 D over as many bins. With the model error
-    at the observed intensity a bin missed entirely cost about 1/m^2 however tall, and K = 1
-    sat on the small envelope; at the fit's prediction it sits on the tall one."""
+def test_the_weights_follow_the_fit_and_a_tall_envelope_is_not_missed():
+    """HISTORY 291's case (owner, 2026-11-05: "the fit is clearly wrong") under the counting-only
+    weights of HISTORY 461: an undeuterated spectrum with a tall envelope at 0 D and a far
+    smaller one at 7 D over as many bins. The variance follows the fit's own prediction (held
+    fixed within a step), so a bin the fit misses costs its full height over the floor: K = 1
+    sits on the tall envelope. No model-error term, no log-variance term; a record of a bundle
+    made before, with those keys, is read without them."""
     # the spectrum and its peptide's natural-abundance shape as measured (owner's case)
     observed = np.array([32802, 19024, 6862, 1307, 568, 30, 31, 6394, 4264, 1661, 425,
                          0, 0, 0, 0], dtype=float)
@@ -414,45 +450,42 @@ def test_the_model_error_follows_the_fit_not_the_spectrum():
     data = Measurements.from_arrays([bins], [observed], [shape], np.array([9.6]),
                                     spectrum_id=["u"], role=np.array(["undeut"], dtype=object),
                                     charge=np.array([2.0]))
-    curve = ControlsNoise(b1=8.08, model_error=0.09, onset=np.inf, n_controls=40, n_series=20)
-    # the default fit, as the run had it (the two placements nearly tie under the old rule, so
-    # the outcome there depends on the optimiser's path)
+    curve = ControlsNoise(b1=8.08, onset=np.inf, n_controls=40, n_series=20)
     cfg = FitConfig(k_max=1, backend=CPU, noise=NoiseConfig(estimate="controls"))
     fit = fit_models(data, cfg, noise_curve=curve)
     assert fit.fits[1].means[0, 0] < 0.5  # the tall, undeuterated envelope
-    # why: the loss of one population at 0 D and at 7 D (best amplitude each). With the model
-    # error at the observed intensity the small envelope scored better (the run's fit sat
-    # there); at the prediction the tall one does
+    # the loss of one population at 0 D and at 7 D (best amplitude each): the tall one wins
     from scipy.optimize import minimize_scalar
 
     from hxex.report.curves import component_curves
 
     noise = bin_noise([observed], [2.0], curve)
-    fixed = bin_variances([observed], [2.0], curve)[0]
 
-    def best(n, p, follows):
+    def best(n, p):
         unit = component_curves(bins, np.array([1.0]), np.array([n]), np.array([p]), shape)[0]
 
         def loss(log_a):
             pred = np.exp(log_a) * unit
-            v = noise.variances([pred])[0] if follows else fixed
-            return 0.5 * np.sum((observed - pred) ** 2 / v + np.log(v))
+            return 0.5 * np.sum((observed - pred) ** 2 / noise.variances([pred])[0])
 
         return minimize_scalar(loss, bounds=(0.0, 15.0), method="bounded").fun
 
-    at0, at7 = (9.6, 1e-6), (7.0, 0.99999)
-    assert best(*at7, follows=False) < best(*at0, follows=False)
-    assert best(*at0, follows=True) < best(*at7, follows=True)
-    # the variances: counting at the spectrum, the model error at the prediction
-    noise = bin_noise([observed], [2.0], curve)
+    assert best(9.6, 1e-6) < best(7.0, 0.99999)
+    # the variances: the curve at the prediction, floored; nothing of the observed intensity
+    # but the proportional term's anchor (none here)
     flat = noise.variances([np.zeros(n_bins)])[0]
-    np.testing.assert_allclose(flat, np.maximum(noise.base[0], noise.floor[0]))
+    np.testing.assert_allclose(flat, noise.floor[0])
     full = noise.variances([observed])[0]
-    assert np.all(full >= flat) and full[0] > 10 * flat[0]
-    # a curve of a bundle made before keeps the variances at the spectrum, as its fits had them
-    old = dataclasses.replace(curve, model_error_at="observed")
-    np.testing.assert_allclose(bin_noise([observed], [2.0], old).variances([np.zeros(n_bins)])[0],
-                               bin_variances([observed], [2.0], curve)[0])
-    assert ControlsNoise.from_dict({k: v for k, v in curve.to_dict().items()
-                                    if k != "model_error_at"}).model_error_at == "observed"
+    np.testing.assert_allclose(full, np.maximum(2 * 8.08 * observed, noise.floor[0]))
+    assert len(noise.offset) == 1 and not noise.offset[0].any()
+    # the fit's loss is the weighted sum of squares at the fitted curve's variances
+    from hxex.population_test import scaled_prediction
+
+    pred = scaled_prediction(data, fit, np.array([0]), 1)[0] * float(fit.obs_scale[0])
+    var = noise.variances([pred])[0]
+    assert fit.fits[1].nll[0] == pytest.approx(0.5 * np.sum((observed - pred) ** 2 / var),
+                                               rel=1e-3)
+    # a record made before HISTORY 461 (its model-error keys) is read without them
+    record = {**curve.to_dict(), "model_error": 0.09, "model_error_at": "prediction"}
+    assert ControlsNoise.from_dict(record) == curve
     assert ControlsNoise.from_dict(curve.to_dict()) == curve

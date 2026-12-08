@@ -20,18 +20,24 @@ A reference is given per measurement as the indices of its reference spectra (re
 averaged), or None for the measurement's own spectrum.
 
 ``estimate='controls'`` (the default) gives every bin its own noise variance instead of one sd per
-spectrum: ``a2 + z b1 I + c2 I^2 + (m F)^2`` at a bin of intensity ``I`` and fitted intensity
-``F`` in a spectrum of charge ``z`` (:class:`ControlsNoise`, :class:`BinNoise`: the model error
-follows the fit's prediction, HISTORY 291), at least (0.5 % of the spectrum's tallest bin)^2.
-For spectra summed from scans (mzML, Thermo raw) the curve ``a2 + z b1 I + c2 I^2`` is measured
-per scan file from the two interleaved halves of every spectrum's scans, which differ only in
-their noise (:func:`file_noise`; kinetics runs, one scan per spectrum, from the second
-differences of neighbouring scans; PLAN Next steps 43, HISTORY 449). For pre-summed formats
-``b1`` alone (the counting noise of the instrument, which grows with the ion's charge) is
-measured once per bundle from the undeuterated controls' residuals (:func:`controls_noise`).
-``m`` (``model_error``, percent) is a fixed allowance for how far real envelopes depart from the
-model's binomial mixtures, the same for every dataset. The scale above then only fixes the
-units. Measurements: docs/HISTORY.md items 187 to 191, 449.
+spectrum: the scan-to-scan noise alone, ``a2 + (z b1 + c2 I) F`` at a bin of observed
+intensity ``I`` and fitted intensity ``F`` in a spectrum of charge ``z`` (:class:`ControlsNoise`,
+:class:`BinNoise`: the variance is evaluated at the fit's own prediction and held fixed within
+each step of the iteratively reweighted fit, the quasi-likelihood form; the proportional term
+is anchored at the observed intensity, so a wrong prediction's cost grows linearly and nothing
+lets the fit inflate), at least (0.5 % of the spectrum's tallest bin)^2. No allowance for how
+real envelopes depart from the model enters the weights (the ``model_error`` term of HISTORY
+191 and 291 is retired, HISTORY 461): what repeats from one replicate to the next is not noise,
+and the population test's null carries it instead (:mod:`hxex.misfit`). For spectra summed
+from scans (mzML, Thermo raw) the curve ``a2 + z b1 I + c2 I^2`` is measured per scan file from
+the two interleaved halves of every spectrum's scans, which differ only in their noise
+(:func:`file_noise`; kinetics runs, one scan per spectrum, from the second differences of
+neighbouring scans; PLAN Next steps 43, HISTORY 449). For pre-summed formats ``b1`` (the
+counting noise of the instrument, which grows with the ion's charge) is measured once per
+bundle from the undeuterated controls' residuals (:func:`controls_noise`) and ``c`` from the
+controls' residual beyond counting in the bright bins (:func:`hxex.misfit.presummed_c`), or
+``c = 0`` as a named fallback. The scale above then only fixes the units. Measurements:
+docs/HISTORY.md items 187 to 191, 449, 460.
 """
 
 from __future__ import annotations
@@ -64,11 +70,12 @@ class NoiseConfig:
       undeuterated reference spectrum.
     - ``n_eff``: for ``poisson`` only, the effective counts of the tallest peak (alone, or
       without ``percent``).
-    - ``estimate``: ``'controls'`` gives every bin its own noise variance, ``z b1 I +
-      (m F)^2`` (``F`` the fit's prediction), with ``b1`` measured from the run's undeuterated
-      controls
-      (:func:`controls_noise`) and ``m`` = ``model_error`` percent (needs the gaussian model;
-      ``sd`` or ``percent`` then only fix the units). ``'replicates'`` estimates the noise of
+    - ``estimate``: ``'controls'`` gives every bin its own noise variance, the file's own
+      curve ``a2 + z b1 I + c2 I^2`` measured from its scans or, for a pre-summed format, ``z
+      b1 I + c2 I^2`` with ``b1`` measured from the run's undeuterated controls
+      (:func:`controls_noise`) and ``c`` from their residual beyond counting (needs the
+      gaussian model; ``sd`` or ``percent`` then only fix the units). ``'replicates'``
+      estimates the noise of
       each series (one peptide at one charge, with its controls and time points) from its
       replicate spectra
       (:func:`estimate_noise`): a variance equal to a gain times the intensity. The loss stays
@@ -78,10 +85,11 @@ class NoiseConfig:
       spectrum's total intensity a bin must have to be used, and a replicate whose score exceeds
       ``outlier_score`` is left out of the estimate and flagged ``noise_outlier``. ``None``:
       one sd per spectrum (``sd`` or ``percent``); the poisson model needs it.
-    - ``model_error``: with ``estimate='controls'``, the allowance for model error as percent of
-      each bin's fitted intensity (default 9: calibrated on three Q-TOF datasets, docs/HISTORY.md
-      item 191, and kept under the prediction rule, item 293). Lower: errors smaller and more
-      spectra split into populations; higher: errors larger and fewer splits.
+
+    ``model_error`` (an allowance for model error in the weights, 9 % of the fitted intensity,
+    HISTORY 191 and 293) is no longer a setting: the weights hold the scan-to-scan noise alone
+    and the population test's null carries the measured misfit (HISTORY 461). A record or a
+    project file that still gives it is read without it (the loader warns).
     """
     # why the loss stays Gaussian: docs/HISTORY.md items 49 and 55 to 57
 
@@ -93,7 +101,6 @@ class NoiseConfig:
     min_replicated: int = 3
     min_share: float = 0.005
     outlier_score: float = 4.0
-    model_error: float = 9.0
 
     def __post_init__(self):
         if self.model not in MODELS:
@@ -122,8 +129,6 @@ class NoiseConfig:
             raise ValueError(f"estimate={self.estimate!r} (the default is 'controls') sets a "
                              "Gaussian noise level: use the gaussian model, or estimate=None "
                              "(estimate = false in a project file) for the poisson model")
-        if not (np.isfinite(self.model_error) and self.model_error >= 0):
-            raise ValueError("model_error must be 0 or more (percent)")
         if self.min_replicated < 1:
             raise ValueError("min_replicated must be at least 1")
         if not 0.0 < self.min_share < 1.0:
@@ -147,6 +152,9 @@ class NoiseConfig:
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> NoiseConfig:
         known = {f.name for f in fields(cls)}
+        # the model-error allowance is no longer a setting (HISTORY 461): records and files
+        # that still give it are read without it (the project loader warns)
+        data = {k: v for k, v in data.items() if k != "model_error"}
         unknown = set(data) - known
         if unknown:
             raise ValueError(f"unknown noise setting(s): {', '.join(sorted(unknown))}")
@@ -544,30 +552,33 @@ class FileNoise:
 
 @dataclass(frozen=True)
 class ControlsNoise:
-    """A bundle's per-bin noise (``estimate='controls'``): variance ``a2 + z b1 I + c2 I^2 +
-    (m I)^2`` at a bin of intensity ``I`` (raw units) in a spectrum of charge ``z``, with ``m``
-    = ``model_error`` (a share, 0.09 for 9 %), at least (0.5 % of the spectrum's tallest
-    bin)^2 (:func:`bin_variances`). The curve is the spectrum's scan file's (``by_file``, one
+    """A bundle's per-bin noise (``estimate='controls'``): variance ``a2 + z b1 I + c2 I^2``
+    at a bin of intensity ``I`` (raw units) in a spectrum of charge ``z``, at least (0.5 % of
+    the spectrum's tallest bin)^2 (:func:`bin_variances`; the fit evaluates it at its own
+    prediction, :class:`BinNoise`). The curve is the spectrum's scan file's (``by_file``, one
     :class:`FileNoise` per scan file measured from its own scans, :func:`file_noise`) where the
     file has one; a spectrum of a pre-summed format, or of a file with too few bins for a
-    curve, takes ``z b1 I`` with the bundle's ``b1``: the median of the files' where files were
-    measured, else the counting scale from ``n_controls`` undeuterated controls of
+    curve, takes ``z b1 I + c2 I^2`` with the bundle's ``b1``: the median of the files' where
+    files were measured, else the counting scale from ``n_controls`` undeuterated controls of
     ``n_series`` series below ``onset`` (the tallest peak above which the run's controls depart
     from their natural-abundance shape; ``inf``: none found; :func:`controls_noise`, which fits
-    no floor: the controls put it at about 0, docs/HISTORY.md item 187). ``b1_se`` is its
-    standard error and ``by_sample`` the controls' value measured per sample (only when the
-    controls route is used). ``model_error_at`` says where the fit evaluates the model-error
-    term: ``'prediction'`` (the fit's curve, :class:`BinNoise`; HISTORY 291) or ``'observed'``
-    (the spectrum, as fits made before it did: bundles that do not record it)."""
+    no floor: the controls put it at about 0, docs/HISTORY.md item 187), and the bundle's
+    ``c2`` (the proportional term of the pre-summed route, from the controls' residual beyond
+    counting in the bright bins, :func:`hxex.misfit.presummed_c`, with its standard error
+    ``c2_se`` and the ``c2_groups`` it rests on; NaN: not measurable, 0 is used and named as a
+    fallback). ``b1_se`` is ``b1``'s standard error and ``by_sample`` the controls' value
+    measured per sample (only when the controls route is used). ``shape`` is the run's shape
+    misfit by brightness band (:class:`hxex.misfit.ShapeLibrary`, what the population test's
+    null draws; None: not measured) and ``dependability`` the record of what was measured and
+    what stood in (:func:`hxex.misfit.dependability`); neither enters ``==`` (they do not
+    change a fit)."""
 
     b1: float
-    model_error: float
     onset: float
     n_controls: int
     n_series: int
     b1_se: float = float("nan")
     by_sample: tuple[SampleNoise, ...] = ()
-    model_error_at: str = "prediction"
     # the undeuterated controls the review rejects, left out (spectrum ids; owner, 2026-11-20):
     # not compared by ``==`` (the measured values are), recorded so that hxex check can tell a
     # later rejection
@@ -575,16 +586,27 @@ class ControlsNoise:
     by_file: tuple[FileNoise, ...] = ()
     # scan files without a curve of their own (name: why), which take the bundle's b1
     unmeasured: tuple[tuple[str, str], ...] = ()
+    c2: float = float("nan")
+    c2_se: float = float("nan")
+    c2_groups: int = 0
+    shape: Any = None  # hxex.misfit.ShapeLibrary
+    dependability: tuple = ()  # hxex.misfit.Check
 
     def _key(self) -> tuple:
         """The values compared by ``==``: a NaN (not measured) equals a NaN."""
         def num(x: float) -> float | None:
             return None if np.isnan(x) else float(x)
 
-        return (num(self.b1), num(self.model_error), num(self.onset), self.n_controls,
-                self.n_series, num(self.b1_se), self.model_error_at,
+        return (num(self.b1), num(self.onset), self.n_controls, self.n_series, num(self.b1_se),
+                num(self.c2), num(self.c2_se), self.c2_groups,
                 tuple((s.sample, num(s.b1), num(s.b1_se), s.n_series) for s in self.by_sample),
                 tuple(f._key() for f in self.by_file))
+
+    @property
+    def c2_used(self) -> float:
+        """The proportional term of the spectra without a file curve: ``c2``, or 0 where it
+        could not be measured (the fallback)."""
+        return float(self.c2) if np.isfinite(self.c2) and self.c2 > 0 else 0.0
 
     def __eq__(self, other) -> bool:
         if not isinstance(other, ControlsNoise):
@@ -618,19 +640,18 @@ class ControlsNoise:
         ``file`` (None, or a file without a curve: the bundle's ``z b1 I``)."""
         i = np.clip(np.asarray(intensity, dtype=np.float64), 0.0, None)
         own = self.curve_of(file)
-        base = charge * self.b1 * i if own is None else own.variance(i, charge)
-        return base + (self.model_error * i) ** 2
+        if own is None:
+            return charge * self.b1 * i + self.c2_used * i * i
+        return own.variance(i, charge)
 
     def same_curve(self, other: ControlsNoise, files: Sequence[str]) -> np.ndarray:
         """Whether spectra from the scan files ``files`` (``''``: none) get the same variance
-        from this curve as from ``other``: the model-error term the same, and their file's curve
-        (or, without one, the bundle's ``b1``) equal."""
+        from this curve as from ``other``: their file's curve (or, without one, the bundle's
+        ``b1`` and ``c2``) equal."""
         files = np.asarray(files, dtype=str)
         out = np.zeros(len(files), dtype=bool)
-        if self.model_error != other.model_error or self.model_error_at != other.model_error_at:
-            return out
         mine, theirs = self.file_curves(), other.file_curves()
-        plain = _num(self.b1) == _num(other.b1)
+        plain = _num(self.b1) == _num(other.b1) and self.c2_used == other.c2_used
         for name in np.unique(files):
             if name and (name in mine or name in theirs):
                 same = name in mine and name in theirs and mine[name] == theirs[name]
@@ -668,34 +689,45 @@ class ControlsNoise:
         def num(x: float) -> float | None:
             return float(x) if np.isfinite(x) else None
 
-        return {"b1": self.b1, "model_error": self.model_error, "onset": num(self.onset),
+        return {"b1": self.b1, "onset": num(self.onset),
                 "n_controls": self.n_controls, "n_series": self.n_series,
                 "b1_se": num(self.b1_se),
                 "by_sample": [{"sample": s.sample, "b1": num(s.b1), "b1_se": num(s.b1_se),
                                "n_series": s.n_series} for s in self.by_sample],
-                "model_error_at": self.model_error_at, "left_out": list(self.left_out),
+                "left_out": list(self.left_out),
                 "files": [f.to_dict() for f in self.by_file],
-                "unmeasured": [list(u) for u in self.unmeasured]}
+                "unmeasured": [list(u) for u in self.unmeasured],
+                "c2": num(self.c2), "c2_se": num(self.c2_se), "c2_groups": self.c2_groups,
+                "shape": None if self.shape is None else self.shape.to_dict(),
+                "dependability": [c.to_dict() for c in self.dependability]}
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> ControlsNoise:
+        from .misfit import Check, ShapeLibrary
+
         def num(x) -> float:
             return float("nan") if x is None else float(x)
 
-        return cls(b1=float(data["b1"]), model_error=float(data["model_error"]),
+        # ``model_error`` and ``model_error_at`` of records made before HISTORY 461 are not
+        # read: such fits were made by other fitting code and are fitted again on the next run
+        return cls(b1=float(data["b1"]),
                    onset=float("inf") if data.get("onset") is None else float(data["onset"]),
                    n_controls=int(data["n_controls"]), n_series=int(data["n_series"]),
                    b1_se=num(data.get("b1_se")),
                    by_sample=tuple(SampleNoise(str(s["sample"]), num(s["b1"]), num(s["b1_se"]),
                                                int(s["n_series"]))
                                    for s in data.get("by_sample", ())),
-                   # recorded since HISTORY 291; fits made before put it at the observed intensity
-                   model_error_at=str(data.get("model_error_at", "observed")),
                    # recorded since 2026-11-20; before, rejected controls were not left out
                    left_out=tuple(str(x) for x in data.get("left_out", ())),
                    # per-file curves since PLAN 43; before, the controls' b1 for every file
                    by_file=tuple(FileNoise.from_dict(f) for f in data.get("files", ())),
-                   unmeasured=tuple((str(a), str(b)) for a, b in data.get("unmeasured", ())))
+                   unmeasured=tuple((str(a), str(b)) for a, b in data.get("unmeasured", ())),
+                   c2=num(data.get("c2")), c2_se=num(data.get("c2_se")),
+                   c2_groups=int(data.get("c2_groups", 0)),
+                   shape=(None if data.get("shape") is None
+                          else ShapeLibrary.from_dict(data["shape"])),
+                   dependability=tuple(Check.from_dict(c)
+                                       for c in data.get("dependability", ())))
 
 
 def _natural_fit(bins, observed, shape) -> tuple[np.ndarray, np.ndarray] | None:
@@ -831,7 +863,6 @@ def controls_noise(
     charge: Sequence[float],
     data_id: Sequence[int],
     *,
-    model_error: float,
     usable: Sequence[bool] | None = None,
     sample: Sequence[str] | None = None,
     measurement: Sequence[int] | None = None,
@@ -844,8 +875,8 @@ def controls_noise(
     all) whose tallest peak is below the run's :func:`distortion_onset` is fitted with its
     natural-abundance shape (one least-squares height over the bins predicted at 5 % of the top
     or more); its residuals there, with their expected variance under that fit
-    (:func:`_residual_design`), give ``b1`` (:func:`_curve_fit`). ``model_error`` is a share
-    (0.09 for 9 %). The standard error of ``b1`` comes from ``n_resample`` resamplings of the
+    (:func:`_residual_design`), give ``b1`` (:func:`_curve_fit`). The standard error of
+    ``b1`` comes from ``n_resample`` resamplings of the
     series (``data_id``), and with ``sample`` the same is measured for each sample alone. None
     when fewer than 5 series give residuals or no positive ``b1`` is found. Replicate pairs
     of controls give the same counting scale on the Q-TOF data (docs/HISTORY.md items 187 and
@@ -916,8 +947,8 @@ def controls_noise(
             if s_b1 is None or not s_b1 > 0:  # too few controls, or no counting term found
                 s_b1, s_se = float("nan"), float("nan")
             by_sample.append(SampleNoise(name, s_b1, s_se, len(keys)))
-    return ControlsNoise(b1=b1, model_error=model_error, onset=onset, n_controls=n_controls,
-                         n_series=len(measured), b1_se=se, by_sample=tuple(by_sample))
+    return ControlsNoise(b1=b1, onset=onset, n_controls=n_controls, n_series=len(measured),
+                         b1_se=se, by_sample=tuple(by_sample))
 
 
 # --- per-file noise from a run's own scans (PLAN Next steps 43) -------------------------------
@@ -1200,12 +1231,12 @@ def bin_variances(
     files: Sequence[str] | None = None,
 ) -> list[np.ndarray]:
     """Each measurement's noise variance per bin (raw units) from ``curve`` (its scan file's,
-    ``files``: one name per measurement, ``''`` or None for none), both terms at its observed
-    intensity (the fit puts the model-error term at its prediction instead,
-    :class:`BinNoise`; this form describes the spectrum alone), smoothed over three bins (so a
-    bin that reads high by chance does not raise its own variance alone; the first and last
-    bins over the two there are), floored at (0.5 % of the spectrum's tallest bin)^2 so empty
-    bins keep a finite weight."""
+    ``files``: one name per measurement, ``''`` or None for none), every term at its observed
+    intensity (the fit evaluates the curve at its prediction instead, :class:`BinNoise`; this
+    form describes the spectrum alone), smoothed over three bins (so a bin that reads high by
+    chance does not raise its own variance alone; the first and last bins over the two there
+    are), floored at (0.5 % of the spectrum's tallest bin)^2 so empty bins keep a finite
+    weight."""
     out = []
     for o, z, f in zip(observed, np.asarray(charge, dtype=np.float64),
                        _files_of(files, len(observed)), strict=True):
@@ -1218,61 +1249,73 @@ def bin_variances(
 
 @dataclass(frozen=True)
 class BinNoise:
-    """The per-bin noise of measurements as the fit uses it (owner, 2026-11-05; HISTORY 291):
-    variance ``max(base + (model_error * prediction)^2, floor)`` per bin, where ``base`` is the
-    counting term at the observed intensity (``z b1 I``, smoothed over three bins as in
-    :func:`bin_variances`), ``floor`` (0.5 % of the spectrum's tallest bin)^2, and the
-    model-error term follows the fit's own prediction: the misfit of a prediction grows with what
-    it predicts. At the observed intensity instead (:func:`bin_variances`), a bin the fit missed
-    entirely cost about ``1/model_error^2`` however tall it was, so a fit could prefer a smaller
-    envelope spanning more bins to a taller one. One array per measurement in ``base`` and
-    ``floor``, in the measurements' own units (:meth:`scaled` divides them by the noise scale)."""
+    """The per-bin noise of measurements as the fit uses it (HISTORY 461; the counting-only
+    quasi-likelihood weights of the noise study): variance ``max(base * prediction + offset,
+    floor)`` per bin, where ``base`` is the coefficient of the fitted intensity, ``z b1 + c2
+    I`` (the counting term and the proportional term anchored at the observed intensity ``I``,
+    smoothed over three bins as in :func:`bin_variances`), ``offset`` the file curve's floor
+    ``a2`` (0 without one) and ``floor`` (0.5 % of the spectrum's tallest bin)^2. The
+    variance follows the fit's own prediction, so a bin the fit misses costs ``observed^2 /
+    (offset or floor)``, however the fit would like to place its noise; the proportional
+    term's anchor at the observed intensity makes a wrong prediction's cost grow linearly in
+    it, with no route for the fit to inflate (HISTORY 291's defect under a term at the
+    prediction) and none to prefer a small envelope over more bins (the defect of a term at
+    the observed intensity, HISTORY 457's study). No model-error term: the misfit real
+    envelopes carry beyond the noise is the population test's business (:mod:`hxex.misfit`).
+    One array per measurement in each field, in the measurements' own units (:meth:`scaled`
+    divides them by the noise scale)."""
 
     base: tuple[np.ndarray, ...]
+    offset: tuple[np.ndarray, ...]
     floor: tuple[np.ndarray, ...]
-    model_error: float
 
     def __len__(self) -> int:
         return len(self.base)
 
     def variances(self, predictions: Sequence[np.ndarray]) -> list[np.ndarray]:
         """Each measurement's variance per bin at ``predictions`` (same units)."""
-        m = self.model_error
-        return [np.maximum(b + (m * np.clip(np.asarray(p, dtype=np.float64), 0.0, None)) ** 2, f)
-                for b, f, p in zip(self.base, self.floor, predictions, strict=True)]
+        return [np.maximum(b * np.clip(np.asarray(p, dtype=np.float64), 0.0, None) + o, f)
+                for b, o, f, p in zip(self.base, self.offset, self.floor, predictions,
+                                      strict=True)]
 
     def scaled(self, scale: Sequence[float]) -> BinNoise:
         """The same noise for measurements divided by ``scale`` (one value per measurement)."""
         s = np.asarray(scale, dtype=np.float64)
-        return BinNoise(tuple(b / s[i] ** 2 for i, b in enumerate(self.base)),
-                        tuple(f / s[i] ** 2 for i, f in enumerate(self.floor)), self.model_error)
+        return BinNoise(tuple(b / s[i] for i, b in enumerate(self.base)),
+                        tuple(o / s[i] ** 2 for i, o in enumerate(self.offset)),
+                        tuple(f / s[i] ** 2 for i, f in enumerate(self.floor)))
 
     def select(self, rows: Sequence[int]) -> BinNoise:
         return BinNoise(tuple(self.base[int(i)] for i in rows),
-                        tuple(self.floor[int(i)] for i in rows), self.model_error)
+                        tuple(self.offset[int(i)] for i in rows),
+                        tuple(self.floor[int(i)] for i in rows))
 
 
 def bin_noise(observed: Sequence[np.ndarray], charge: Sequence[float],
               curve: ControlsNoise, files: Sequence[str] | None = None) -> BinNoise:
     """The per-bin noise of measurements from ``curve`` (:class:`BinNoise`; raw units): each
     measurement's scan file's curve (``files``: one name per measurement, ``''`` or None for
-    none) or, without one, the bundle's ``z b1 I``. For a curve whose fits put the model-error
-    term at the observed intensity (``model_error_at = 'observed'``: bundles made before
-    HISTORY 291) the whole variance is fixed at the observed intensity, as those fits had it
-    (its model error is then 0)."""
-    observed_form = curve.model_error_at == "observed"
+    none), ``a2 + (z b1 + c2 I) F``, or, without one, the bundle's ``(z b1 + c2 I) F`` with
+    its pre-summed ``c2`` (0 where not measured)."""
     curves = curve.file_curves()
-    base, floor = [], []
+    base, offset, floor = [], [], []
     for o, z, f in zip(observed, np.asarray(charge, dtype=np.float64),
                        _files_of(files, len(observed)), strict=True):
         y = np.clip(np.asarray(o, dtype=np.float64), 0.0, None)
         top = max(float(y.max(initial=0.0)), 1e-12)
         at = _smoothed(y)
         own = curves.get(f) if f else None
-        counting = float(z) * curve.b1 * at if own is None else own.variance(at, float(z))
-        base.append(counting + (curve.model_error * at) ** 2 if observed_form else counting)
+        if own is None:
+            coeff = float(z) * curve.b1 + curve.c2_used * at
+            a2 = 0.0
+        else:
+            coeff = float(z) * float(own.b1) + (float(own.c2) if np.isfinite(own.c2)
+                                                 and own.c2 > 0 else 0.0) * at
+            a2 = float(own.a2) if np.isfinite(own.a2) and own.a2 > 0 else 0.0
+        base.append(np.broadcast_to(coeff, len(y)).astype(np.float64).copy())
+        offset.append(np.full(len(y), a2))
         floor.append(np.full(len(y), (_FLOOR_SHARE * top) ** 2))
-    return BinNoise(tuple(base), tuple(floor), 0.0 if observed_form else float(curve.model_error))
+    return BinNoise(tuple(base), tuple(offset), tuple(floor))
 
 
 def _smoothed(y: np.ndarray) -> np.ndarray:

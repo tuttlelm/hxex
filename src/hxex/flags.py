@@ -502,6 +502,35 @@ _add("more_populations_possible", "population", "spectrum, and peptide and time"
      FLAG_ONLY,
      "Set with `{run.population_test.decide_up_to}`; a run that decides more populations tells.",
      guide="population-test.md#turning-it-on")
+# the two states of the noise stage's dependability record that read like warnings
+# (hxex.misfit.FLAG_STATES): per run, not per spectrum
+_add("proportional_noise_fallback", "population", "run",
+     "`hxex info` (`noise checks`), the Run tab's noise mark, the log of `hxex run` and "
+     "`hxex analyse`",
+     "The run's proportional noise term could not be measured, so the fit's weights hold the "
+     "floor and counting terms alone (c = 0).",
+     "Nothing is changed: the fit's errors are read without a proportional term, and the "
+     "population test's null carries whatever the controls show beyond counting.",
+     "A pre-summed format (SpecExport, HX-Express, pooled folders) has no scans to measure the "
+     "term from; it is read from the controls' residual beyond counting in the bright bins, "
+     "and this run has no group of control bins bright enough (mean fit of 40,000 or more). "
+     "The error bars of bright spectra may then be too small.",
+     "Compare the error bars of bright spectra with their replicates' scatter; a run from the "
+     "scan files (mzML) measures the term from the scans.",
+     "noise-model.md#what-the-run-could-and-could-not-measure")
+_add("controls_two_raised", "population", "run",
+     "`hxex info` (`noise checks`), the Run tab's noise mark, the log of `hxex run` and "
+     "`hxex analyse`",
+     "More than 5 % of the undeuterated or fully deuterated control sets read two populations "
+     "or more (1 to 2 % expected).",
+     "Nothing is changed: the shape misfit the population test allows for was measured from "
+     "these controls, so the test may be less strict than it should be.",
+     "Control sets hold one population; sets reading two carry another species or a real "
+     "second form, which then sizes the misfit the test forgives. The private study saw 1-2 % "
+     "on clean datasets and about 6 % where fully deuterated controls were wide for some ions.",
+     "Look at the control sets at two (`species_uptake.csv`, the `undeut` and `fulldeut` "
+     "rows with `set_test_K` 2) and reject those on another species.",
+     "noise-model.md#what-the-run-could-and-could-not-measure")
 
 # ---- spectrum quality screens (hxex.picking.screen.SCREEN_SCORES) ------------------------
 
@@ -646,11 +675,13 @@ def produced() -> dict[str, tuple[str, ...]]:
     """Every name the code writes, by family, from the modules that write them."""
     from .analysis.species import LEFT_OUT_REASONS
     from .controls import CONTROL_FLAGS
+    from .misfit import FLAG_STATES
     from .picking.screen import SCREEN_SCORES
     from .quality import FLAG_NAMES
 
     return {"quality": tuple(FLAG_NAMES), "controls": tuple(CONTROL_FLAGS),
-            "population": ("narrow_component", "undeuterated_two", "more_populations_possible"),
+            "population": ("narrow_component", "undeuterated_two", "more_populations_possible",
+                           *FLAG_STATES),
             "screen": tuple(SCREEN_SCORES), "left_out": tuple(LEFT_OUT_REASONS)}
 
 
@@ -822,6 +853,13 @@ def run_counts(results) -> tuple[dict[str, int], dict[str, str]]:
         column = _test_columns(results).get(name)
         if column is not None:
             counts[name] = int(np.sum(column))
+    curve = getattr(getattr(results, "fit", None), "noise_curve", None)
+    if curve is not None:  # the noise stage's record: per run, present or not
+        from .misfit import flagged_states
+
+        for name in flagged_states(curve.dependability):
+            counts[name] = 1
+            units[name] = "run"
     for name, column in _screen_columns(results).items():
         limits = [t for action in THRESHOLDS["loose"].values() for s, t in action if s == name]
         if limits:

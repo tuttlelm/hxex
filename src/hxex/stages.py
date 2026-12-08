@@ -204,6 +204,9 @@ class Stage:
     name: str
     state: str
     causes: list[str] = field(default_factory=list)
+    # what the stage could not measure, or measured as raised, in words (the noise stage's
+    # dependability record, hxex.misfit): shown, never a cause
+    notes: list[str] = field(default_factory=list)
 
     @property
     def label(self) -> str:
@@ -251,6 +254,14 @@ def _wanted(project) -> dict[str, bool]:
             "fit": True, "population_test": run.population_test is not None,
             "correction": run.controls is not None or run.quality is not None,
             "bootstrap": run.bootstrap is not None}
+
+
+def noise_notes(manifest: Mapping) -> list[str]:
+    """The sentences of the noise stage's dependability record in ``manifest`` (what it could
+    not measure, or measured as raised; :mod:`hxex.misfit`; none for a plain record or a
+    bundle made before it existed)."""
+    record = (manifest.get("noise_curve") or {}).get("dependability") or ()
+    return [str(c.get("text")) for c in record if isinstance(c, Mapping) and c.get("text")]
 
 
 def standing(project, bundle: str | Path | None, *, slow: bool = True) -> Standing:
@@ -319,6 +330,8 @@ def standing(project, bundle: str | Path | None, *, slow: bool = True) -> Standi
         else:
             stages.append(Stage(s, OUT_OF_DATE if own else DONE, list(own)))
     by_name = {st.name: st for st in stages}
+    if by_name["noise"].state != OFF:  # what the noise stage could not measure (its record)
+        by_name["noise"].notes = noise_notes(manifest)
     for st in stages:  # after a stage that is out of date
         if st.state != DONE:
             continue

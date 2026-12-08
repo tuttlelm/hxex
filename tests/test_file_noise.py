@@ -133,18 +133,28 @@ def test_a_reduced_file_takes_the_recorded_noise_as_its_floor():
 
 
 def test_bin_noise_takes_each_measurements_file_curve():
-    curve = ControlsNoise(b1=10.0, model_error=0.09, onset=float("inf"), n_controls=0,
-                          n_series=0, by_file=(FileNoise("a", "split", 100.0, 5.0, 1e-4, 3, 30),))
+    curve = ControlsNoise(b1=10.0, onset=float("inf"), n_controls=0, n_series=0,
+                          by_file=(FileNoise("a", "split", 100.0, 5.0, 1e-4, 3, 30),))
     y = np.array([1e3, 1e4, 1e3])
     noise = bin_noise([y, y, y], [2.0, 2.0, 2.0], curve, files=["a", "b", ""])
     smooth = np.convolve(y, np.ones(3), "same") / np.convolve(np.ones(3), np.ones(3), "same")
-    np.testing.assert_allclose(noise.base[0], 100.0 + 2 * 5.0 * smooth + 1e-4 * smooth ** 2)
-    np.testing.assert_allclose(noise.base[1], 2 * 10.0 * smooth)
-    np.testing.assert_allclose(noise.base[2], 2 * 10.0 * smooth)
-    assert noise.model_error == 0.09
+    # the file's curve: the coefficient of the prediction z b1 + c2 I (I the observed
+    # intensity), its floor a2 added, the relative floor below (HISTORY 461)
+    np.testing.assert_allclose(noise.base[0], 2 * 5.0 + 1e-4 * smooth)
+    np.testing.assert_allclose(noise.offset[0], 100.0)
+    np.testing.assert_allclose(noise.base[1], 2 * 10.0)  # no curve of its own: the bundle's
+    np.testing.assert_allclose(noise.base[2], 2 * 10.0)
+    assert not noise.offset[1].any() and not noise.offset[2].any()
+    pred = np.array([2e3, 8e3, 2e3])
+    var = noise.variances([pred, pred, pred])
+    np.testing.assert_allclose(var[0], np.maximum((2 * 5.0 + 1e-4 * smooth) * pred + 100.0,
+                                                   (0.005 * 1e4) ** 2))
+    np.testing.assert_allclose(var[1], np.maximum(2 * 10.0 * pred, (0.005 * 1e4) ** 2))
+    scaled = noise.scaled([10.0, 10.0, 10.0]).variances([pred / 10, pred / 10, pred / 10])
+    np.testing.assert_allclose(scaled[0], var[0] / 100.0)
     var = bin_variances([y], [2.0], curve, files=["a"])[0]
-    np.testing.assert_allclose(var, np.maximum(100.0 + 10.0 * smooth + 1e-4 * smooth ** 2
-                                               + (0.09 * smooth) ** 2, (0.005 * 1e4) ** 2))
+    np.testing.assert_allclose(var, np.maximum(100.0 + 10.0 * smooth + 1e-4 * smooth ** 2,
+                                               (0.005 * 1e4) ** 2))
     with pytest.raises(ValueError, match="one entry per measurement"):
         bin_noise([y], [2.0], curve, files=["a", "b"])
     # the record round-trips, and routes say what measured it
@@ -157,6 +167,7 @@ def test_bin_noise_takes_each_measurements_file_curve():
     named = dataclasses.replace(curve, b1_se=0.1, by_file=files).disagreeing_files()
     assert [f.file for f in named] == ["b"]
     assert dataclasses.replace(curve, n_controls=3).routes == "mixed"
+    # a record made before HISTORY 461 (its model-error keys) reads, without them
     assert ControlsNoise.from_dict({"b1": 1.0, "model_error": 0.09, "onset": None,
                                     "n_controls": 5, "n_series": 5}).routes == "controls"
 
@@ -164,8 +175,7 @@ def test_bin_noise_takes_each_measurements_file_curve():
 def test_same_curve_compares_per_file_and_the_kept_curve_rule_is_per_file(tmp_path):
     a = FileNoise("a", "split", 100.0, 5.0, 1e-4, 3, 30)
     b = FileNoise("b", "split", 0.0, 7.0, 0.0, 3, 30)
-    old = ControlsNoise(b1=6.0, model_error=0.09, onset=float("inf"), n_controls=0, n_series=0,
-                        by_file=(a, b))
+    old = ControlsNoise(b1=6.0, onset=float("inf"), n_controls=0, n_series=0, by_file=(a, b))
     moved_b = dataclasses.replace(b, b1=7.5)
     new = dataclasses.replace(old, b1=6.25, by_file=(dataclasses.replace(a, b1=5.001), moved_b))
     same = new.same_curve(old, ["a", "b", "", "c"])
@@ -178,10 +188,27 @@ def test_same_curve_compares_per_file_and_the_kept_curve_rule_is_per_file(tmp_pa
     kept = kept_curve(bundle, new)
     assert kept.curve_of("a") == a and kept.curve_of("b") == moved_b and kept.b1 == 6.25
     assert list(kept.same_curve(old, ["a", "b", "", "c"])) == [True, False, False, False]
-    # another model error: nothing kept
-    other = dataclasses.replace(new, model_error=0.1)
+    # the pre-summed proportional term moved: the spectra without a file curve are fitted
+    # anew, the files' are judged as before
+    other = dataclasses.replace(old, b1=6.0, c2=0.03 ** 2, c2_groups=4)
     assert kept_curve(bundle, other) == other
-    assert not new.same_curve(other, ["a"]).any()
+    assert list(other.same_curve(old, ["a", ""])) == [True, False]
+    assert list(dataclasses.replace(old, c2=float("nan")).same_curve(old, [""])) == [True]
+    # the shape misfit the null draws: kept when within the share in every band, else the new
+    from hxex.misfit import ShapeBand, ShapeLibrary
+
+    def library(top_sd):
+        return ShapeLibrary((ShapeBand(0.0, float("inf"), 40, 12, (0.0, -0.01, 0.0),
+                                       (0.0, top_sd ** 2, 0.0), 0.9, 0.0, float("nan"),
+                                       top_sd),), 40)
+
+    stored = dataclasses.replace(old, shape=library(0.040))
+    (bundle / "manifest.json").write_text(json.dumps({"kind": "hxex-results-bundle",
+                                                      "noise_curve": stored.to_dict()}))
+    near = dataclasses.replace(old, shape=library(0.0402))
+    assert kept_curve(bundle, near).shape == stored.shape
+    far = dataclasses.replace(old, shape=library(0.050))
+    assert kept_curve(bundle, far).shape == far.shape != stored.shape
 
 
 def _noisy_scans(rng, ions, level, width, n_scans=8, top=3e4):
@@ -296,8 +323,9 @@ def test_a_run_measures_one_curve_per_scan_file_and_keeps_it(scan_project, tmp_p
         f"{n}_{r}.mzML" for n in ("un", "t60", "fd") for r in (1, 2))
     assert curve.b1 == pytest.approx(median_b1(curve.by_file)[0])
     text = _noise_curve_text(res.fit)
-    assert text.startswith("per bin, a2 + z x b1 x I + c2 x I^2 + (9 % of the fit)^2, one curve "
+    assert text.startswith("per bin, a2 + z x b1 x I + c2 x I^2 at the fit, one curve "
                            "per scan file") and "b1 median" in text
+    assert curve.shape is not None and curve.dependability  # the shape misfit measured too
     with open_bundle(out) as b:
         assert b.fit().noise_curve == curve
         assert b.manifest["noise_curve"]["files"][0]["route"] == "split"

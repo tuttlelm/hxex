@@ -64,11 +64,13 @@ def fit_models(
     :class:`~hxex.hooks.Cancelled`.
 
     With ``config.noise.estimate == 'controls'`` every bin has its own noise variance
-    (:class:`hxex.noise.BinNoise`: counting at the observed intensity, the model error at the
-    fit's prediction; HISTORY 291) from ``noise_curve``, the bundle's curve
-    (:func:`hxex.noise.controls_noise`; :func:`hxex.pipeline.run` measures it once from the
-    controls every picker screen passes, before the spectra are fitted in parts); without one
-    it is measured here from every undeuterated control in ``data``, and with too few controls
+    (:class:`hxex.noise.BinNoise`: the file's scan-to-scan noise curve evaluated at the fit's
+    own prediction and held fixed within each step, no model-error term; HISTORY 461) from
+    ``noise_curve``, the bundle's curve (:func:`hxex.noise.controls_noise`;
+    :func:`hxex.pipeline.run` measures it once from the controls every picker screen passes,
+    with the pre-summed proportional term and the shape misfit the population test's null
+    draws, before the spectra are fitted in parts); without one the counting scale alone is
+    measured here from every undeuterated control in ``data``, and with too few controls
     the noise falls back to one sd per spectrum (logged). ``bin_variance`` (one array per
     measurement, raw units) gives fixed variances directly instead, and ``noise``
     (:class:`hxex.noise.BinNoise`, raw units) the per-bin noise (the population test's null).
@@ -288,21 +290,20 @@ def _prepared(data: Measurements, config: FitConfig, noise_curve: ControlsNoise 
         curve = noise_curve
         if curve is None:
             curve = controls_noise(data.bins, data.observed, data.shapes, data.role,
-                                   data.charges(), data.data_id,
-                                   model_error=config.noise.model_error / 100.0)
+                                   data.charges(), data.data_id)
         if curve is None:
             log.warning("per-bin noise: too few undeuterated controls to measure the noise from "
                         "(at least 5 series are needed); one sd per spectrum is used instead")
         else:
             noise = bin_noise(data.observed, data.charges(), curve, files=data.files())
             if curve.by_file:
-                log.info("per-bin noise: variance = a2 + z x b1 x I + c2 x I^2 + (%g %% of the "
-                         "prediction)^2 per scan file (%d files, b1 median %.3g)",
-                         100 * curve.model_error, len(curve.by_file), curve.b1)
+                log.info("per-bin noise: variance = a2 + z x b1 x I + c2 x I^2 at the fit per "
+                         "scan file (%d files, b1 median %.3g)", len(curve.by_file), curve.b1)
             else:
-                log.info("per-bin noise: variance = z x %.3g x I + (%g %% of the prediction)^2, "
-                         "from %d undeuterated controls of %d series", curve.b1,
-                         100 * curve.model_error, curve.n_controls, curve.n_series)
+                log.info("per-bin noise: variance = z x %.3g x I%s at the fit, from %d "
+                         "undeuterated controls of %d series", curve.b1,
+                         f" + ({100 * np.sqrt(curve.c2_used):.2g} % of I)^2" if curve.c2_used
+                         else "", curve.n_controls, curve.n_series)
     elif config.noise.estimate == "replicates":
         # series with enough replicates keep the Gaussian loss, with the sd their estimated gain
         # gives at the spectrum's mean bin intensity (variance = gain x intensity, so the

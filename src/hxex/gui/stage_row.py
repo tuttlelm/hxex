@@ -321,6 +321,7 @@ class StageRow(QWidget):
     def _mark_tip(self, stage, state: RowState) -> str:
         lines = [f"{stage.label}: {stage.state}"]
         lines += [f"  {cause}" for cause in stage.causes]
+        lines += [f"  {note}" for note in getattr(stage, "notes", ())]  # what stood in
         doing = [text for name, text in state.plan if name == stage.name]
         if doing and stage.state != OFF:
             lines.append("Run: " + ", ".join(doing))
