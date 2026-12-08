@@ -2780,6 +2780,16 @@ Planned, not built:
       z-dot readings' small excess over the parent's share (mean +1.7 se in early vials) is
       measured on a second dataset before stage B leans on equal shares (stage A does not).
 
+45. **Re-evaluate "Save session as" in the window** (owner, 2026-12-08: to reconsider; nothing
+    decided or built). The name is misleading: it reads like a save-as for the whole project, so
+    it feels as if it should carry the project file along. A session (`.hxexgui`) is only view
+    state plus pointers to the project file, results, and tables, which do not move, so saving
+    under a new name copies none of them, and the pointers still reach the originals. An
+    accidental overwrite of the shared files is then easy. To settle: the command's name and
+    wording (what the dialog says it saves and what it does not), whether a copy of the project
+    should be offered (compare **Save project file as template**, HISTORY 418 to 419), and a
+    warning when the session points at files outside its own folder. Guide: `gui.md`, "Sessions".
+
 ## Risks and open decisions
 
 - **Back-exchange correction of fragment ions.** Fragment series are not corrected for now
