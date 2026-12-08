@@ -12541,8 +12541,14 @@ CSVs or mzML if wanted.
     simulated nulls (``fit_models(cut_k_max=)``, ``FitResult.cut_k_max``; the null copies
     drawn through the spectrum's own cut), and at K = 1 without the test or with its chi-square
     look; a review K above the fitted K is ignored with a warning as before; the fragment
-    ladder analysis takes the K = 1 means whatever a fragment's K. The branch stays unmerged
-    (owner's rule; main keeps the fragment-only cut fits). Beside it (private record): the two
+    ladder analysis takes the K = 1 means whatever a fragment's K; the read's reduced-profile
+    message and its ``hxex info`` line no longer say "at K = 1" (2026-12-07). The branch stayed unmerged
+    until the noise model of items 460-461 was built (owner's rule), then was rebased onto it
+    and merged (2026-12-07; the built check through the cut is in the private arm 3s record:
+    on the Orbitrap digest the controls' sets at two rise, 5.5 / 7.0 % undeuterated / fully
+    deuterated without the cut to 8.7 / 12.3 % through it, because without the cut the shape
+    library read the deleted peaks as a 15-18 % per-bin misfit and the null forgave the
+    controls' second species with it; the identity work of item 34, not the fit). Beside it (private record): the two
     populations' shares read in the targeted dataset's fragments are the precursor's (134-144
     3+ and 137-144 2+ at 11 s within one error at every length, no drift with length in
     either ion series), and the separation of the two positions against fragment length reads

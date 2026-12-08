@@ -3978,7 +3978,7 @@ def _correction_text(reduced, cut: Mapping | None, setting) -> str:
     parts = []
     if n_cut:
         parts.append(f"hxex fits the spectra of {_files(n_cut, len(reduced))} through this cut "
-                     "at K = 1 ([input.scans] scan_cut)")
+                     "([input.scans] scan_cut)")
     if n_none:
         verb = "records" if n_none == 1 else "record"
         parts.append(f"{_files(n_none, len(reduced))} {verb} no noise, so the spectra of "

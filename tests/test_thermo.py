@@ -338,7 +338,8 @@ def test_scan_cut_auto_acts_on_reduced_files_that_record_noise(tmp_path, monkeyp
     assert all(r is not None for r in read.scans)  # fragments and the MS1 parent alike
     assert read.source["scan_cut"] == {"files": ["run.raw"], "no_noise": []}
     text = next(r.getMessage() for r in caplog.records if "reduced profile" in r.getMessage())
-    assert "hxex fits the spectra of the reduced file through this cut at K = 1" in text
+    assert ("hxex fits the spectra of the reduced file through this cut "
+            "([input.scans] scan_cut)") in text
     assert "without allowing" not in text and "fragment" not in text.split(";")[-1]
     assert "through this cut" in _reduced_profile_info(read.source)
     off = read_thermo(runs, targets, project="p", thermo_dir="dlls",
@@ -399,7 +400,8 @@ def test_a_reduced_ms1_file_is_read_through_the_cut(tmp_path, monkeypatch, caplo
     np.testing.assert_allclose(rec.noise, 500.0)
     assert read.source["scan_cut"] == {"files": ["ms1.raw"], "no_noise": []}
     text = next(r.getMessage() for r in caplog.records if "reduced profile" in r.getMessage())
-    assert "hxex fits the spectra of the reduced file through this cut at K = 1" in text
+    assert ("hxex fits the spectra of the reduced file through this cut "
+            "([input.scans] scan_cut)") in text
     assert "through this cut" in _reduced_profile_info(read.source)
     # picked: the record is cut down to the bins, and the fit's rows say so
     from hxex.fit import FitConfig, Measurements, fit_models
