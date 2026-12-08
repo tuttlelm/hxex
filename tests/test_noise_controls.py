@@ -332,7 +332,7 @@ def test_a_run_measures_the_curve_once_and_the_bundle_keeps_it(tmp_path):
     assert _shape_text(res.fit).startswith("none measured")
 
 
-def test_a_copied_replicate_is_refused_and_shared_controls_count_once():
+def test_a_copied_replicate_is_refused_and_shared_controls_count_once(tmp_path):
     """A replicate copied under another name in one series is refused after picking, naming
     both spectra; a second sample that reads the first's files (one file listed for both) is
     allowed, and the per-bin noise counts its undeuterated controls once."""
@@ -343,8 +343,13 @@ def test_a_copied_replicate_is_refused_and_shared_controls_count_once():
     spectra_ = counting_spectra(6)
     copy = dataclasses.replace(spectra_[3], rep=3, label="copy", spectrum_id="p:copy.xlsx#1")
     with pytest.raises(ReadError) as err:
-        run(SpectrumSet.from_spectra([*spectra_, copy]), cfg)
+        run(SpectrumSet.from_spectra([*spectra_, copy]), cfg, out=tmp_path / "bundle")
     text = str(err.value)
+    rules = ('[[input.exclude]]\nspectrum_id = "p:f0.xlsx#4"\n'
+             'note = "same measurement as p:copy.xlsx#1"')   # the later id goes, the first stays
+    assert "\n" + rules in text                       # the rule, on its own lines
+    written = (tmp_path / "duplicate_spectra_exclude.toml").read_text()
+    assert rules in written and "duplicate_spectra_exclude.toml" in text
     assert text.startswith("1 spectrum of sample S is the same measurement as another")
     assert "p:copy.xlsx#1 (file f0.xlsx) and p:f0.xlsx#4 (file f0.xlsx)" in text
     assert "[[input.exclude]]" in text

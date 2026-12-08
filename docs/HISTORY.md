@@ -12594,3 +12594,15 @@ CSVs or mzML if wanted.
     (test ``test_the_polish_keeps_each_measurements_response_when_others_are_done``). Record:
     hxex_private/analysis_examples/ms1_cut (README "Step 2 evaluation" and "Known-K
     simulation", `step2/`, `sim/`, `scripts/simulate_k.py`).
+
+465. **The refusal of copied spectra gives the rules that fix it** (owner, 2026-12-08: "it
+    is confusing to the user to know how to generate those exclusion rules"; seen on the
+    known-answer set, whose nine `_LO` workbooks hold a 4 s and an 8 s spectrum identical to the
+    last bit). The message of ``pipeline.refuse_copies`` now ends with the ``[[input.exclude]]``
+    rule for each pair (``spectrum_id`` of the later spectrum by id, a note naming the first),
+    each on its own lines (the first 20 pairs; the rest counted), and every pair's rule is
+    written to ``duplicate_spectra_exclude.toml`` in the folder of the bundle. Nothing is
+    added to the project file by *hxex*. There is no setting that keeps copies as replicates
+    (the owner thought there was one; there is not, and one would make the errors look smaller
+    than they are): not added. Guide `inputs.md` "Copied files"; test
+    ``test_a_copied_replicate_is_refused_and_shared_controls_count_once``.

@@ -1494,14 +1494,39 @@ def bundle_controls(path: str | Path, controls) -> tuple[ControlConfig | None, C
     return config.controls, choice
 
 
-def refuse_copies(picked: BinnedSet, measurement=None, *, shown: int = 5) -> None:
+COPY_RULES_FILE = "duplicate_spectra_exclude.toml"
+"""The file :func:`refuse_copies` writes beside the bundle: one ``[[input.exclude]]`` rule for
+the copy of every pair, ready to paste into the project file."""
+
+
+def copy_rules(picked: BinnedSet, pairs: Sequence[tuple[int, int]]) -> list[str]:
+    """One ``[[input.exclude]]`` rule per pair (``(first, copy)``, :func:`hxex.picking.
+    copies_in_one_series`) that leaves out the copy and keeps the first, as the lines of a
+    project file: the ``spectrum_id`` and a note naming the spectrum it matches."""
+    from .config import toml_value
+
+    lines: list[str] = []
+    for first, copy in pairs:
+        note = f"same measurement as {picked.spectrum_id[first]}"
+        lines += ["[[input.exclude]]", f"spectrum_id = {toml_value(str(picked.spectrum_id[copy]))}",
+                  f"note = {toml_value(note)}", ""]
+    return lines[:-1]
+
+
+def refuse_copies(picked: BinnedSet, measurement=None, *, shown: int = 5,
+                  out: str | Path | None = None, rules_shown: int = 20) -> None:
     """Refuse (:class:`hxex.io.ReadError`) spectra of one series (sample, ion, and condition)
     that are one measurement (:func:`hxex.picking.copies_in_one_series`: identical picked
     peaks): a file copied under another name, or one file read twice for a sample, would count
     as two replicates (or a replicate and a control) and shrink the errors. The message names
     the first ``shown`` pairs by spectrum id and file. One file read for several samples (a
     pooled project's shared controls), or one undeuterated file read for several conditions of
-    a sample, is allowed: each counts once where those are pooled."""
+    a sample, is allowed: each counts once where those are pooled.
+
+    The message ends with the ``[[input.exclude]]`` rules that leave out the copy of each pair
+    (the first ``rules_shown`` pairs; every one when there are fewer), each on its own lines to
+    paste into the project file, and every pair's rule is written to
+    :data:`COPY_RULES_FILE` in the folder of ``out`` (the bundle) when that is given."""
     pairs = copies_in_one_series(picked, measurement)
     if not pairs:
         return
@@ -1514,6 +1539,20 @@ def refuse_copies(picked: BinnedSet, measurement=None, *, shown: int = 5) -> Non
     lines = [f"  {name(i)} and {name(j)}" for i, j in pairs[:shown]]
     more = len(pairs) - shown
     samples = sorted({str(picked.sample[i]) for i, _ in pairs})
+    rules = copy_rules(picked, pairs)
+    written = ""
+    if out is not None:
+        target = Path(out).resolve().parent / COPY_RULES_FILE
+        try:
+            head = ("# One rule per pair of spectra that are the same measurement: it leaves\n"
+                    "# out the copy and keeps the first. Paste into the project file, or\n"
+                    "# delete a rule to keep that copy (it then counts as another replicate).\n")
+            target.write_text(head + "\n".join(rules) + "\n", encoding="utf-8")
+            written = str(target)
+        except OSError:
+            written = ""
+    n_shown = min(len(pairs), rules_shown)
+    leave = copy_rules(picked, pairs[:n_shown])
     raise ReadError(
         f"{len(pairs)} spectr{'um' if len(pairs) == 1 else 'a'} of sample "
         f"{', '.join(samples)} {'is' if len(pairs) == 1 else 'are'} the same measurement as "
@@ -1523,7 +1562,13 @@ def refuse_copies(picked: BinnedSet, measurement=None, *, shown: int = 5) -> Non
         + (f"\n  and {more} more" if more > 0 else "")
         + "\nRemove the copy, list the file once for the sample, or leave one of each pair out "
         "with an [[input.exclude]] rule (one file read for several samples, or one "
-        "undeuterated file for several conditions, is allowed).")
+        "undeuterated file for several conditions, is allowed).\n"
+        "To leave out the copy of " + ("the pair" if len(pairs) == 1 else
+                                       f"each of the {len(pairs)} pairs")
+        + " and keep the first, add this to the project file:\n"
+        + "\n".join(leave)
+        + (f"\n(and {len(pairs) - n_shown} more pairs)" if len(pairs) > n_shown else "")
+        + (f"\nThe rules for every pair are also in {written}" if written else ""))
 
 
 def _control_inputs(picked: BinnedSet, measurements: Measurements, config: RunConfig,
@@ -1767,7 +1812,7 @@ def run(
                     int((reason == "no_signal").sum()), int((reason == "no_bins").sum()))
     picked = binned.select(kept)
     measurement = same_measurement(picked)
-    refuse_copies(picked, measurement)
+    refuse_copies(picked, measurement, out=out)
     from .io.mzml import kinetics_spectra, scan_file_names
 
     measurements = Measurements.from_binned(

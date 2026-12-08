@@ -108,7 +108,20 @@ file read twice for a sample, as two replicates or a replicate and a control:
 Remove the copy, list the file once for the sample, or leave one of each pair out with an
 [[input.exclude]] rule (one file read for several samples, or one undeuterated file for
 several conditions, is allowed).
+To leave out the copy of each of the 2 pairs and keep the first, add this to the project file:
+[[input.exclude]]
+spectrum_id = "...:WT/0001-0010-.../60s-2-z2.csv"
+note = "same measurement as ...:WT/0001-0010-.../60s-1-z2.csv"
+...
+The rules for every pair are also in /path/to/duplicate_spectra_exclude.toml
 ```
+
+The rules in the message are ready to paste into the project file, each on its own lines. The
+same rules for every pair (the message shows the first 20) are written to
+`duplicate_spectra_exclude.toml`, in the folder that holds the results folder. Each rule
+leaves out the later spectrum of its pair (by spectrum id) and keeps the first; delete a rule
+to keep that copy, which then counts as another replicate. Nothing is changed in your project
+file for you.
 
 Remove the copy, or leave one of each pair out with an
 [`[[input.exclude]]`](excluding-spectra.md) rule. `hxex check` finds the same thing before the
