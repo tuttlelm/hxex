@@ -904,6 +904,51 @@ def test_fragments_take_the_scans_of_their_own_parent(tmp_path, caplog):
         MzmlTarget(ENTRY, parent_mz=(5.0, 1.0))
 
 
+def test_a_rows_precursor_mz_takes_only_the_scans_isolated_at_it(tmp_path):
+    """A targeted method's isolation m/z (the peptide table's ``precursor_mz``) in place of the
+    overlap test: two precursors inside the parent's range are both taken by the overlap test,
+    only the one isolated at the row's m/z by ``parent_precursor`` (within precursor_mz_tol);
+    rows whose value finds no scan are named (HISTORY pending)."""
+    from hxex.fragments import fragment_targets, parent_mz_range
+    from hxex.io.mzml import target_scans, unmatched_precursors
+
+    lo, hi = parent_mz_range(ENTRY)
+    mine, near = round(lo + 0.5, 4), round(lo + 0.9, 4)  # both inside the parent's range
+
+    def ms(t, level, pmz, filt=""):
+        return {"mz": [100.0], "intensity": [1.0], "time": t, "ms_level": level,
+                "precursors": [(pmz, CHARGE, *ETD)], "filter": filt}
+
+    path = write_mzml(tmp_path / "t.mzML", [
+        ms(0.1, 2, mine), ms(0.2, 2, near), ms(0.3, 2, mine + 0.008),
+        ms(0.4, 3, mine, f"FTMS + p ESI Full ms3 {mine:.4f}@hcd5.00 {mine:.4f}@etd25.00 "
+                         "[100-900]"),
+        ms(0.5, 3, mine),  # earlier stage not stated: never taken by its parent
+    ])
+    table, run, config = MzmlFile(path).scans(), MzmlRun(path, "S"), MzmlConfig()
+    overlap = fragment_targets(ENTRY, "c:3:1", activation="ETD")[0]
+    assert list(target_scans(table, run, overlap, config)) == [0, 1, 2]
+    ms2 = fragment_targets(ENTRY, "c:3:1", activation="ETD", parent_precursor=mine)[0]
+    assert ms2.parent_mz is None and ms2.parent_precursor == mine
+    assert list(target_scans(table, run, ms2, config)) == [0, 2]  # 0.008 m/z: within 0.01
+    assert list(target_scans(table, run, ms2, MzmlConfig(precursor_mz_tol=0.005))) == [0]
+    ms3 = fragment_targets(ENTRY, "c:3:1", ms_level=3, preactivation="HCD",
+                           parent_precursor=mine)[0]
+    assert list(target_scans(table, run, ms3, config)) == [3]
+    assert MzmlTarget.from_dict(ms2.to_dict()) == ms2
+    assert "parent_precursor" not in overlap.to_dict()  # older records stay as they were
+    with pytest.raises(ValueError, match="precursor_mz_tol"):
+        MzmlConfig(precursor_mz_tol=-1.0)
+    # a row whose value finds no scan in any condition is named; one that finds some is not
+    absent = fragment_targets(ENTRY, "c:3:1", activation="ETD", parent_precursor=lo - 3.0)
+    targets = [ms2, *absent, overlap]
+    found = [len(target_scans(table, run, t, config)) > 0 for t in targets]
+    named = unmatched_precursors(table, targets, [True] * len(targets), found)
+    assert len(named) == 1 and f"(precursor_mz {lo - 3.0:.4f})" in named[0]
+    ms1_only = write_mzml(tmp_path / "ms1.mzML", time_course(n=2))
+    assert unmatched_precursors(MzmlFile(ms1_only).scans(), absent, [True], [False]) == []
+
+
 def test_usable_from_is_on_the_acquisition_clock(tmp_path, caplog):
     """A run's usable_from leaves out its scans before that scan time; time_offset moves only
     the spectra's times (the exchange clock); MzmlConfig.min_time is a scan time too."""

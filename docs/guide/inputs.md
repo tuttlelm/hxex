@@ -677,6 +677,7 @@ Optional columns:
 | `rt` | the retention time, minutes (stored with the spectra) |
 | `rt_start`, `rt_end` | the peptide's retention window, minutes (both or neither): only scans inside it are summed |
 | `drift_start`, `drift_end` | for files with ion mobility: the peptide's drift-time range, milliseconds (both or neither), in place of the one *hxex* finds (see [Ion mobility: each peptide's drift time](#ion-mobility-each-peptides-drift-time)) |
+| `precursor_mz` | for targeted methods: the m/z the instrument isolated the peptide at for its MS2 and MS3 scans, as the scan headers record it (the method's isolation m/z, which may not be the monoisotopic m/z). The row's fragments then come only from scans isolated at that m/z; an empty cell keeps the usual rule (see [Fragment ions](#fragment-ions)) |
 | `modification` | extra composition in pyHXExpress's syntax (`H:1 Hex:1 ion_type:c undeut_mz:523.1`); not allowed in a project that reads fragment ions (see [Fragment ions](#fragment-ions)) |
 | `run` | the file name of one run (`D_60s_01.raw`): the row is read from that run only. A peptide can have one row without `run` and rows for single runs; a run with its own row uses it instead of the general one (to give one run its own `rt_start`, `rt_end`, or `drift_start`, `drift_end`, say; for a window corrected in one file, the elution-window table is the place, see [A peptide's own window in one file](#a-peptides-own-window-in-one-file)). The rows are still one peptide: the runs stay replicates of one series, with the same controls, also when every run has a row of its own |
 
@@ -757,6 +758,7 @@ peptide its window (`rt_start`, `rt_end` in the table) or a common `rt_window`.
 | `sum_ppm` | 10.0 | centroided peaks closer than this are merged when scans are summed |
 | `gap_factor` | 3.0 | profile scans: gaps the instrument left out are not bridged when summing |
 | `precursor_tol` | 1.0 | m/z tolerance when matching a scan's precursor |
+| `precursor_mz_tol` | 0.01 | m/z tolerance when matching a scan's parent to a peptide table row's `precursor_mz` (targeted methods; see [Fragment ions](#fragment-ions)) |
 | `find_peak` | false | time-point and control runs: find each peptide's elution peak near its `rt` and sum only that peak's scans (see [Finding each peptide's peak](#finding-each-peptides-peak)) |
 | `find_fragment_peak` | false | time-point and control runs: find each fragment channel's elution peak in every run, from all its fragment ions together, and sum only that peak's scans (see [Finding each fragment channel's peak](#finding-each-fragment-channels-peak)) |
 | `fragment_peak_width` | 1.0 | with `find_fragment_peak`: the window is the peak's apex plus and minus this many peak widths at half height |
@@ -809,7 +811,8 @@ filter_excludes = "sid"
   peptide itself as seen in the fragment scans.
 - Each fragment is tied to its parent: by default only scans whose precursor isolation overlaps
   the parent's m/z range (`parent_mz = "parent"`) and that record the parent's charge
-  (`precursor_charge = "parent"`) are used.
+  (`precursor_charge = "parent"`) are used. A peptide table row with a `precursor_mz` uses the
+  scans isolated at that m/z instead (below).
 - With `ALL`, fragment charges run from 1 to the parent's charge minus 1 (`limit_charge = false`
   allows the parent's charge too); charges written out are used as given. Fragments as long as
   the parent are skipped, as are c ions before a proline and z ions that start with one.
@@ -819,6 +822,29 @@ filter_excludes = "sid"
 - Repeat the table for other conditions of the same ions (with and without in-source
   activation, say); `label` keeps them apart.
 - `[input] parents = false` reads only the fragments.
+
+**Targeted methods: give each peptide's isolation m/z.** The default rule takes every scan
+whose isolation window overlaps the parent's m/z range, from the undeuterated monoisotopic peak to
+the fully deuterated top. When the windows of two targets overlap, a peptide can take the other
+target's scans: a peptide that was not targeted at all, but whose m/z falls inside another
+target's window at the same charge and time, has its fragments read from the other peptide's
+fragment spectra. Most of those spectra are flagged and left out, but a few can pass where the
+other peptide's peaks happen to sit on the predicted m/z. For a targeted method, put the
+isolation m/z of each peptide in the peptide table's `precursor_mz` column. It is the value the
+scan headers record (in a Thermo filter, the number before `@`: `ms2 588.6520@etd25.00`), which
+a method often sets above the monoisotopic m/z so that the window covers the deuterated envelope.
+A row with a value then takes only the scans whose parent was isolated within
+`[input.scans] precursor_mz_tol` (default 0.01 m/z) of it; for an MS3 scan this is the first
+isolation, from the full scan. A row with an empty cell keeps the default rule. The column and
+`[[input.fragments]] precursor_mz` (one value for every row) cannot both be given.
+
+Two warnings come with the column, in `hxex check` and in the log of `hxex run`:
+
+- a row whose value finds no scan in a file, in any fragment condition: not isolated in that
+  file or not inside the row's retention window, or a value that is not the isolation m/z (the
+  monoisotopic m/z given in its place, say);
+- two rows of different ions with one value, at overlapping times: they were isolated together,
+  so their fragments come from the same scans.
 
 **With fragment ions, the peptide table has no `modification` entries.** In a project with
 `[[input.fragments]]`, every peptide of the table is fragmented, so this covers the whole table,
@@ -1340,7 +1366,8 @@ Things to know:
 ### What `hxex check` shows for scan formats
 
 One line per run: its sample, replicate, time or role, the number of scans, and how many targets
-have scans in it, followed by up to ten targets with none, the instrument (Thermo raw files),
+have scans in it, followed by up to ten targets with none, the peptide table rows whose
+`precursor_mz` finds no scan, the instrument (Thermo raw files),
 and whether its profile scans are reduced. A run where no target has scans is a
 problem; the usual causes are a wrong MS level, activation or filter in `[input.target]`, a
 retention window that misses the peptides, or a charge state the file records differently.

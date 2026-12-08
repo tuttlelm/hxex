@@ -1567,7 +1567,9 @@ def scan_targets(project: Project) -> list[MzmlTarget]:
 
     inp = project.input
     targets = []
-    for line, entry in enumerate(scan_peptides(project), start=2):
+    entries = scan_peptides(project)
+    precursors = _row_precursors(project, entries)
+    for line, entry in enumerate(entries, start=2):
         if (inp.scans.find_peak and inp.parents and entry_rt_window(entry) is None
                 and not math.isfinite(entry_rt(entry))):
             raise ProjectError(f"{inp.peptides} line {line}: {entry.peptide} (charge "
@@ -1589,12 +1591,92 @@ def scan_targets(project: Project) -> list[MzmlTarget]:
                 rt_window=f.rt_window if window is None else window,
                 limit_charge=f.limit_charge, label=f.label,
                 picker=project.run.picker, registry=project.run.registry,
+                parent_precursor=precursors[line - 2],
             )
             targets += [replace(t, entry=replace(t.entry, extra={**t.entry.extra, **runs_of}))
                         for t in made] if runs_of else made
     if not targets:
         raise ProjectError(f"{inp.peptides}: no peptides")
     return targets
+
+
+def entry_precursor_mz(entry) -> float | None:
+    """The m/z a peptide table row's ``precursor_mz`` column gives: the m/z its MS2 and higher
+    scans isolated it at (a targeted method's isolation m/z, as the scan headers record it);
+    None when the column is absent or empty. A value that is not a positive number is an
+    error."""
+    value = str(dict(entry.extra).get("precursor_mz", "") or "").strip()
+    if not value:
+        return None
+    try:
+        mz = float(value)
+    except ValueError:
+        mz = float("nan")
+    if not 0 < mz < float("inf"):
+        raise ValueError(f"precursor_mz {value!r} of {entry.sample} {entry.peptide} "
+                         f"{entry.charge}+: not an m/z")
+    return mz
+
+
+def _row_precursors(project: Project, entries) -> list[float | None]:
+    """Each peptide table row's ``precursor_mz`` (None for an empty cell or no such column).
+    Refused: a value that is no m/z, and the column together with ``[[input.fragments]]
+    precursor_mz`` (one value for every row): give one or the other."""
+    inp = project.input
+    out = []
+    for line, entry in enumerate(entries, start=2):
+        try:
+            out.append(entry_precursor_mz(entry))
+        except ValueError as exc:
+            raise ProjectError(f"{inp.peptides} line {line}: {exc}") from None
+    if any(v is not None for v in out):
+        both = [f.label or f"table {i + 1}" for i, f in enumerate(inp.fragments)
+                if f.precursor_mz is not None]
+        if both:
+            raise ProjectError(
+                f"{inp.peptides} has a precursor_mz column and [[input.fragments]] "
+                f"{', '.join(both)} sets precursor_mz: give the precursor in one place, the "
+                "column (each row's own) or the fragments table (one m/z for every row)")
+    return out
+
+
+def shared_precursors(project: Project) -> list[str]:
+    """Pairs of peptide table rows (different ions) whose ``precursor_mz`` values lie within
+    ``[input.scans] precursor_mz_tol`` of each other and that can be read from the same scans
+    (their samples, runs and retention windows overlap): co-isolated, so their fragments are
+    read from the same scans. One text per pair; empty without the column. No data file is
+    opened."""
+    from .spectra import entry_rt_window
+
+    inp = project.input
+    if inp is None or inp.format in FOLDER_FORMATS or inp.spectra is not None:
+        return []
+    entries = scan_peptides(project)
+    tol = inp.scans.precursor_mz_tol
+    rows = []
+    for line, e in enumerate(entries, start=2):
+        mz = entry_precursor_mz(e)
+        if mz is not None:
+            run = str(dict(e.extra).get("run", "") or "").strip()
+            rows.append((line, e, mz, run, entry_rt_window(e)))
+    out = []
+    for i, (la, a, ma, ra, wa) in enumerate(rows):
+        for lb, b, mb, rb, wb in rows[i + 1:]:
+            if abs(ma - mb) > tol:
+                continue
+            if (a.peptide, a.modification, a.charge) == (b.peptide, b.modification, b.charge):
+                continue  # one ion listed per sample or per run
+            if a.sample and b.sample and a.sample != b.sample:
+                continue
+            if ra and rb and ra != rb:
+                continue
+            if wa is not None and wb is not None and (wa[1] < wb[0] or wb[1] < wa[0]):
+                continue
+            out.append(f"{inp.peptides} lines {la} and {lb}: {a.peptide_range} {a.peptide} "
+                       f"{a.charge}+ and {b.peptide_range} {b.peptide} {b.charge}+ give one "
+                       f"precursor_mz ({ma:.4f}, {mb:.4f}): their fragments are read from the "
+                       "same scans (co-isolated)")
+    return out
 
 
 # the formats a pool's candidates ([input] pooled_fasta) may be given with: a pooled folder, the
@@ -1851,6 +1933,8 @@ def _read_input(project: Project, *, progress=None, cancel=None, again=None) -> 
 
         common["elution_windows"] = read_elution_windows(inp.rt_elution_windows)
     targets = scan_targets(project)
+    for text in shared_precursors(project):
+        log.warning("%s", text)
     if inp.format == "mzml":
         from .io import read_mzml
 
@@ -1898,6 +1982,8 @@ _COMMENTS: dict[str, str] = {
     "input.scans.gap_factor": "profile scans: a point spacing this many times its neighbours' "
                               "is a stretch the instrument left out",
     "input.scans.precursor_tol": "m/z tolerance matching a scan's precursor to a target's",
+    "input.scans.precursor_mz_tol": "m/z tolerance matching a scan's parent m/z to a peptide "
+                                    "table row's precursor_mz (targeted methods)",
     "input.scans.find_peak": "LC-MS runs with a fixed time: find each peptide's elution peak "
                              "near its rt (peptide table, minutes) and sum that peak's "
                              "scans; rows with rt_start, rt_end keep them",

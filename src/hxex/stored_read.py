@@ -79,7 +79,12 @@ def read_plan(project) -> dict | None:
 
                 plan["fasta"] = [file_identity(p) for p in _fasta_files(Path(inp.data_dir))]
         else:
-            plan["targets"] = [t.to_dict() for t in scan_targets(project)]
+            targets = scan_targets(project)
+            if not any(t.parent_precursor is not None for t in targets):
+                # read only for a peptide table's precursor_mz column: plans made before the
+                # setting (or without the column) stay the same
+                record.get("scans", {}).pop("precursor_mz_tol", None)
+            plan["targets"] = [t.to_dict() for t in targets]
             plan["picker"] = read_picker(project.run.picker)
             plan["registry"] = project.run.registry.to_dict()
             plan["data_root"] = _resolved(inp.data_root)

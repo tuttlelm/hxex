@@ -2790,6 +2790,36 @@ Planned, not built:
     should be offered (compare **Save project file as template**, HISTORY 418 to 419), and a
     warning when the session points at files outside its own folder. Guide: `gui.md`, "Sessions".
 
+46. **A list of other species to check for overlap** (owner, 2026-12-08: for the future; the
+    name is still to be chosen, not "decoy", which in proteomics means a false-identification
+    control; nothing designed or built). Today nothing in *hxex* looks for a foreign ion on a
+    fragment's grid: `overlapping_ion` compares a fragment only with the other ions read for
+    the same parent row in the same scans (HISTORY 309, 333, 407), so ions of other rows that
+    share the scans, ions not read (a, b, y, other charges), and fragments of species
+    co-isolated in the isolation window go unseen. `mz_shift`, `poor_envelope`, and
+    `below_noise` catch some of them only indirectly; a foreign ion on the grid with a plausible
+    shape passes all three. The MS1 checks (the peak claims of item 34, the spectrum screens)
+    do not reach fragment scans (fragments are not screened, HISTORY 151 to 152).
+    - *The list:* peptides or ions that may be in the sample but are not read: the protein's
+      own peptides not in the peptide table, known contaminants (protease autolysis peptides,
+      keratins), co-digested proteins, a pool's other isoforms, added standards (bradykinin in
+      the benchmark runs). Each with a sequence (or m/z) and charge, optionally a retention
+      window.
+    - *What it would check:* in MS1, the listed species join the peak claims as claimants
+      (item 34's "sequence candidates", left out of its first build); in MS2/MS3, every listed
+      species inside a row's isolation window near its retention time has its fragments
+      predicted and checked against the row's fragment bins (`overlapping_ion` extended to
+      other species). A flag naming the species and its share, not a filter, until data justify
+      more.
+    - *To settle first:* how specific the list must be: a whole FASTA digested in silico flags
+      nearly everything (every 2+ sub-peptide of the private targeted dataset's protein
+      overlaps some target's 10 m/z isolation window by m/z alone), so a species may need a
+      charge and a retention window, or count only where its own MS1 envelope is seen at that
+      time ("could overlap" against "is there"); the wording; where the list lives (a CSV beside
+      the peptide table, a FASTA, or both).
+    - Separate from the per-row precursor m/z of targeted runs (which scans a row takes); this
+      judges what else is in those scans.
+
 ## Risks and open decisions
 
 - **Back-exchange correction of fragment ions.** Fragment series are not corrected for now

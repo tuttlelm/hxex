@@ -336,6 +336,51 @@ def test_fragment_scans_are_tied_to_their_parent(tmp_path):
         targets('parent_mz = "own"\n')
 
 
+def test_a_precursor_mz_column_ties_fragments_to_the_isolation_mz(tmp_path):
+    """The peptide table's precursor_mz (a targeted method's isolation m/z) replaces the parent
+    range for that row's fragments; an empty cell keeps the range; a value that is no m/z, and
+    the column beside [[input.fragments]] precursor_mz, are refused; two ions giving one value
+    are named; the read plan holds precursor_mz_tol only when a row gives a value."""
+    from hxex.config import scan_targets, shared_precursors
+    from hxex.stored_read import read_plan
+
+    path = mzml_project(tmp_path, extra_input='[[input.fragments]]\nions = "c:2-3:1"\n')
+    table = tmp_path / "peptides.csv"
+    head = "file,sample,peptide,peptide_range,start_seq,end_seq,charge,precursor_mz\n"
+    table.write_text(head + f"x,,{PEPTIDE},0001-0010,1,10,2,612.3456\n"
+                     f"x,,{PEPTIDE},0001-0010,1,10,3,\n")
+    got = scan_targets(load_project(path))
+    by_charge = {}
+    for t in got:
+        if "fragment" in dict(t.entry.extra):
+            by_charge.setdefault(int(t.entry.extra["parent_charge"]), []).append(t)
+    assert {(t.parent_precursor, t.parent_mz) for t in by_charge[2]} == {(612.3456, None)}
+    assert {t.parent_precursor for t in by_charge[3]} == {None}  # empty: the overlap test
+    assert all(t.parent_mz is not None for t in by_charge[3])
+    assert [t.parent_precursor for t in got if "fragment" not in dict(t.entry.extra)] == [None,
+                                                                                           None]
+    assert shared_precursors(load_project(path)) == []
+    plan = read_plan(load_project(path))
+    assert plan["input"]["scans"]["precursor_mz_tol"] == 0.01
+    # two ions isolated at one m/z (co-isolated): named, lines and both ions
+    table.write_text(head + f"x,,{PEPTIDE},0001-0010,1,10,2,612.3456\n"
+                     f"x,,{PEPTIDE},0001-0010,1,10,3,612.3500\n")
+    shared = shared_precursors(load_project(path))
+    assert len(shared) == 1 and "lines 2 and 3" in shared[0] and "co-isolated" in shared[0]
+    for bad in ("abc", "-5", "0"):
+        table.write_text(head + f"x,,{PEPTIDE},0001-0010,1,10,2,{bad}\n")
+        with pytest.raises(ProjectError, match="line 2.*not an m/z"):
+            scan_targets(load_project(path))
+    table.write_text(head + f"x,,{PEPTIDE},0001-0010,1,10,2,612.3456\n")
+    path.write_text(path.read_text().replace('ions = "c:2-3:1"\n',
+                                             'ions = "c:2-3:1"\nprecursor_mz = 612.0\n'))
+    with pytest.raises(ProjectError, match="precursor_mz column and.*one place"):
+        scan_targets(load_project(path))
+    # without the column the read plan is the same as before the setting
+    plain = mzml_project(tmp_path, extra_input='[[input.fragments]]\nions = "c:2-3:1"\n')
+    assert "precursor_mz_tol" not in read_plan(load_project(plain))["input"]["scans"]
+
+
 def test_a_peptides_own_retention_window(tmp_path):
     from hxex.config import scan_targets
 

@@ -1264,10 +1264,11 @@ def _check_scan_files(project, index_rows: list | None = None) -> list[str]:
     """List each run's scans per target; the problems found. ``index_rows`` (a list) receives
     the spectra the read would make (:func:`hxex.io.mzml.scan_index_rows`), for the exclusion
     counts."""
-    from .config import fragment_parent_problems, scan_targets
+    from .config import fragment_parent_problems, scan_targets, shared_precursors
     from .io import read_peptide_table
     from .io.entries import SCAN_REQUIRED
     from .io.mzml import (
+        UNMATCHED_TEXT,
         MzmlFile,
         instrument_record,
         profile_record,
@@ -1277,6 +1278,7 @@ def _check_scan_files(project, index_rows: list | None = None) -> list[str]:
         target_applies,
         target_label,
         target_scans,
+        unmatched_precursors,
     )
 
     inp = project.input
@@ -1293,6 +1295,8 @@ def _check_scan_files(project, index_rows: list | None = None) -> list[str]:
         return problems
     targets = scan_targets(project)
     _say(f"{'targets':14s} {len(targets)} from {inp.peptides}")
+    for text in shared_precursors(project):
+        _say(f"{'precursors':14s} warning: {text}")
     profiles = []
     cut = {"files": [], "no_noise": []}  # what scan_cut would do, as the read decides it
     for run in inp.runs:
@@ -1335,6 +1339,11 @@ def _check_scan_files(project, index_rows: list | None = None) -> list[str]:
                     else "the odd and even halves of each spectrum's scans")
                  + "; the shape misfit the population test allows for from the run's "
                  "controls")
+        unmatched = unmatched_precursors(table, mine, [True] * len(mine),
+                                         [n > 0 for n in counts])
+        if unmatched:
+            _say("  warning: " + UNMATCHED_TEXT.format(n=len(unmatched),
+                                                       rows=", ".join(unmatched)))
         for label in none[:10]:
             _say(f"  no scans: {label}")
         if len(none) > 10:

@@ -642,6 +642,8 @@ class ScanTable:
         filter_excludes: str | None = None,
         parent_mz: tuple[float, float] | None = None,
         preactivation: str | None = None,
+        parent_precursor: float | None = None,
+        parent_tol: float = 0.01,
     ) -> np.ndarray:
         """Positions (into this table) of the scans that match every condition given.
         ``activation`` is a short name, matched exactly (``ETD`` is ETD alone, not EThcD; ``HCD``,
@@ -655,7 +657,10 @@ class ScanTable:
         window overlaps the range, or, when the window is not stated, when its parent m/z is
         within ``precursor_tol`` of it. ``preactivation`` is matched as ``activation`` against the
         activations before the last stage; ``'none'`` (or ``''``) asks for scans without one (MS2).
-        A scan whose earlier stages are not stated matches neither condition."""
+        ``parent_precursor`` is the m/z the parent was isolated at (a targeted method's value, as
+        a peptide table's ``precursor_mz`` gives it): a scan matches when its parent m/z is within
+        ``parent_tol`` of it. A scan whose earlier stages are not stated matches none of these
+        three conditions."""
         keep = np.ones(len(self), dtype=bool)
         if ms_level is not None:
             keep &= self.ms_level == ms_level
@@ -686,6 +691,9 @@ class ScanTable:
             else:
                 keep &= known & self._test(
                     "preactivation", lambda v: _activation_match(v, preactivation))
+        if parent_precursor is not None:
+            with np.errstate(invalid="ignore"):
+                keep &= np.abs(self.parent_mz - parent_precursor) <= parent_tol
         return np.flatnonzero(keep)
 
 
@@ -1062,7 +1070,10 @@ class MzmlTarget:
     peptide isolated from the full scan; see :meth:`ScanTable.select`), which ties the
     fragment's scans to its own parent when a file holds several precursors, and
     ``preactivation`` the activation before the last stage (``'HCD'`` for an MS3 scan that heats
-    the precursor with HCD before ETD; ``'none'`` for none)."""
+    the precursor with HCD before ETD; ``'none'`` for none). ``parent_precursor``, the m/z the
+    parent was isolated at (a peptide table's ``precursor_mz`` column: a targeted method), takes
+    the place of ``parent_mz`` when given: the scans are those whose parent m/z is within the
+    config's ``precursor_mz_tol`` of it."""
 
     entry: PeptideEntry
     ms_level: int = 1
@@ -1074,8 +1085,11 @@ class MzmlTarget:
     filter_excludes: str | None = None
     parent_mz: tuple[float, float] | None = None
     preactivation: str | None = None
+    parent_precursor: float | None = None
 
     def __post_init__(self):
+        if self.parent_precursor is not None:
+            object.__setattr__(self, "parent_precursor", float(self.parent_precursor))
         if self.parent_mz is not None:
             lo, hi = (float(x) for x in self.parent_mz)
             if not lo <= hi:
@@ -1087,7 +1101,7 @@ class MzmlTarget:
         e = self.entry
         out["entry"] = e.to_dict()
         out["rt_window"] = None if self.rt_window is None else list(self.rt_window)
-        for name in ("parent_mz", "preactivation"):  # only when set, as older records
+        for name in ("parent_mz", "preactivation", "parent_precursor"):  # only when set
             if out[name] is None:
                 del out[name]
         if self.parent_mz is not None:
@@ -1123,6 +1137,8 @@ class MzmlConfig:
     - ``gap_factor``: in profile scans, a point spacing this many times both neighbours' is a
       stretch the instrument left out (it stays zero when summed).
     - ``precursor_tol`` (m/z): the tolerance matching a scan's precursor to a target's.
+    - ``precursor_mz_tol`` (m/z): the tolerance matching a scan's parent m/z to a peptide
+      table row's ``precursor_mz`` (a targeted method's isolation m/z).
     - ``find_peak``: in a run with a fixed time (an LC-MS time point or control), find each
       peptide's elution peak near its ``rt`` (the peptide table's column) and sum the scans of
       that peak only (:func:`find_peaks`; PLAN Next steps 10, HISTORY 164-165). Each run is
@@ -1196,6 +1212,7 @@ class MzmlConfig:
     sum_ppm: float = 10.0
     gap_factor: float = 3.0
     precursor_tol: float = 1.0
+    precursor_mz_tol: float = 0.01
     find_peak: bool = False
     find_fragment_peak: bool = False
     fragment_peak_width: float = 1.0
@@ -1244,9 +1261,9 @@ class MzmlConfig:
         if self.max_spectra is not None and self.max_spectra < 2:
             raise ValueError("max_spectra must be at least 2")
         if (self.mz_margin < 0 or self.sum_ppm <= 0 or self.gap_factor <= 1
-                or self.precursor_tol < 0):
-            raise ValueError("need mz_margin >= 0, sum_ppm > 0, gap_factor > 1 and "
-                             "precursor_tol >= 0")
+                or self.precursor_tol < 0 or self.precursor_mz_tol < 0):
+            raise ValueError("need mz_margin >= 0, sum_ppm > 0, gap_factor > 1, "
+                             "precursor_tol >= 0 and precursor_mz_tol >= 0")
 
     def to_dict(self) -> dict:
         out = asdict(self)
@@ -2435,21 +2452,51 @@ def target_scans(table: ScanTable, run: MzmlRun, target: MzmlTarget,
     conditions = run.conditions(target)
     rows = table.select(ms_level=target.ms_level, precursor_tol=config.precursor_tol,
                         time_range=time_range, parent_mz=target.parent_mz,
-                        preactivation=target.preactivation, **conditions)
+                        preactivation=target.preactivation,
+                        parent_precursor=target.parent_precursor,
+                        parent_tol=config.precursor_mz_tol, **conditions)
     if (unstated is not None and not len(rows) and target.ms_level >= 2
             and conditions["precursor_charge"] is not None):
         any_charge = table.select(ms_level=target.ms_level, precursor_tol=config.precursor_tol,
                                   time_range=time_range, parent_mz=target.parent_mz,
                                   preactivation=target.preactivation,
+                                  parent_precursor=target.parent_precursor,
+                                  parent_tol=config.precursor_mz_tol,
                                   **{**conditions, "precursor_charge": None})
         if len(any_charge) and (table.precursor_charge[any_charge] == 0).all():
             unstated.append(target_label(target))
-    if target.ms_level > 2 and (target.parent_mz is not None or target.preactivation is not None):
+    if target.ms_level > 2 and (target.parent_mz is not None or target.preactivation is not None
+                                or target.parent_precursor is not None):
         unknown = (table.ms_level == target.ms_level) & (table.preactivation == "?")
         if unknown.any():
             log.warning("%d MS%d scans do not state their earlier stages and are left out of %s",
                         int(unknown.sum()), target.ms_level, target_label(target))
     return rows
+
+
+def unmatched_precursors(table: ScanTable, targets, applies, found) -> list[str]:
+    """The peptide table rows with a ``precursor_mz`` (their fragment targets' ``parent_precursor``)
+    none of whose fragment targets in this run (``applies``) finds a scan (``found``): the method
+    did not isolate that m/z in this file (or not inside the row's retention window), or the
+    value is not the isolation m/z the scan headers record (the monoisotopic m/z given in its
+    place, for example). Empty for a file without MS2 or higher scans (nothing to match)."""
+    if not (table.ms_level >= 2).any():
+        return []
+    rows: dict[tuple, bool] = {}
+    for t, a, f in zip(targets, applies, found, strict=True):
+        if a and t.parent_precursor is not None:
+            e = dict(t.entry.extra)
+            key = (e.get("parent_range"), e.get("parent_peptide"), e.get("parent_charge"),
+                   t.parent_precursor)
+            rows[key] = rows.get(key, False) or bool(f)
+    return [f"{r} {p} {z}+ (precursor_mz {mz:.4f})" for (r, p, z, mz), f in rows.items()
+            if not f]
+
+
+UNMATCHED_TEXT = ("no fragment condition finds a scan isolated at the precursor_mz of "
+                  "{n} peptide table row(s): {rows} (not isolated in this file, or not inside "
+                  "the row's retention window; the column takes the isolation m/z the scan "
+                  "headers record, not the monoisotopic m/z)")
 
 
 def _plans(table: ScanTable, run: MzmlRun, targets, config: MzmlConfig, tie: bool = True):
@@ -2582,6 +2629,11 @@ def _run_scans(f, run: MzmlRun, targets, windows, *, config, tie: bool = True,
                     len(missing), sum(applies), missing[0])
         for label in missing:
             log.debug("%s: no scan for target %s", f.path.name, label)
+    unmatched = unmatched_precursors(table, targets, applies, [p is not None for p in plans])
+    if unmatched and not quiet:
+        log.warning("%s: " + UNMATCHED_TEXT.format(
+            n=len(unmatched), rows=", ".join(unmatched[:5])
+            + (f", and {len(unmatched) - 5} more" if len(unmatched) > 5 else "")), f.path.name)
     by_index = (f.read_scans(sorted(needed), windows, drift=True) if drift
                 else f.read_scans(sorted(needed), windows))
     width = float("nan")
@@ -4017,7 +4069,7 @@ def envelope_groups(source: Mapping | None) -> dict[int, tuple]:
             str(s["sample"]), e.peptide, e.modification, int(e.charge),
             e.extra.get("parent_peptide"), e.extra.get("parent_range"), t.ms_level,
             t.activation, t.preactivation, t.precursor_mz, t.precursor_charge, t.parent_mz,
-            t.rt_window,
+            t.rt_window, t.parent_precursor,
         )
     return out
 

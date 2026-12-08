@@ -12606,3 +12606,41 @@ CSVs or mzML if wanted.
     (the owner thought there was one; there is not, and one would make the errors look smaller
     than they are): not added. Guide `inputs.md` "Copied files"; test
     ``test_a_copied_replicate_is_refused_and_shared_controls_count_once``.
+
+466. **A peptide table column for a targeted method's isolation m/z** (owner, 2026-12-08:
+    keep it separate from a list of other species, PLAN Next steps 46). In the private targeted
+    dataset the peptide table is the method's target list, but *hxex* never used the target m/z:
+    a fragment target took every scan whose isolation window (+-5 m/z there) overlaps the
+    parent's range (undeuterated monoisotopic peak to fully deuterated top), at the parent's
+    charge and inside its retention window. Measured on one of its files, with two rows added to
+    a scratch copy of the table: a row the method did not target, whose range overlaps another
+    target's window at the same charge and time (1-15 3+ against the 588.65 3+ target of 54-68),
+    took all of that target's MS2 and MS3 scans: 58 fragment spectra read from the other
+    peptide's scans, 52 flagged (`mz_shift`, `below_noise`, `overlapping_ion`) and left out by
+    the fragment filter, 6 kept (S/N 6-35, peaks of the other peptide or noise on the predicted
+    m/z); its MS1 parent read the other peptide's envelope one isotope step away, flagged only
+    `mz_shift`. A row whose range overlaps no target got no fragment spectra, with no warning
+    naming it. Every 2+ sub-peptide of that protein tried overlaps some target's window by m/z
+    alone. The headers' precursor m/z is the method's isolation m/z (there mono + maxD/(2z),
+    within 3e-5 m/z of the target sheet's values; first and last stage equal on every MSn scan),
+    so the scans' m/z alone cannot tell the rows apart: 588.652 lies inside the untargeted row's
+    range too. Built: an optional peptide table column `precursor_mz` (the isolation m/z); a
+    row's fragment targets then take the scans whose first-stage parent m/z is within the new
+    `[input.scans] precursor_mz_tol` (default 0.01 m/z) of it, in place of the range test
+    (`MzmlTarget.parent_precursor`, `ScanTable.select(parent_precursor=)`,
+    `fragment_targets(parent_precursor=)`); an empty cell keeps the range test (owner's choice);
+    the column beside `[[input.fragments]] precursor_mz` is refused naming both; a value that is
+    not a positive number is refused with its line. Warnings, in `hxex check` and the read's
+    log: a row whose value finds no scan in a file in any fragment condition
+    (`mzml.unmatched_precursors`; none for a file without MSn scans), and two rows of different
+    ions within the tolerance at overlapping samples, runs and times (`config.shared_precursors`).
+    On the scratch copy: the untargeted row given the monoisotopic m/z gets no fragment spectra
+    and is named; given the other target's value, both rows are named as co-isolated. The read
+    plan holds the tolerance only when a row gives a value, so projects without the column keep
+    their plans (checked on the targeted project: identical apart from the reader's
+    fingerprint, which the change to `io/mzml.py` moves, so scan-file bundles read once again).
+    Not built (owner): listing each file's MSn precursors no row names, and the same listing for
+    tables without the column. Guide `inputs.md` (the column, "Targeted methods: give each
+    peptide's isolation m/z", `precursor_mz_tol`, what `hxex check` shows); tests
+    `test_a_rows_precursor_mz_takes_only_the_scans_isolated_at_it`,
+    `test_a_precursor_mz_column_ties_fragments_to_the_isolation_mz`.

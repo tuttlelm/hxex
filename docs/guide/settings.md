@@ -182,6 +182,7 @@ Scan formats: how scans become spectra (hxex.io.MzmlConfig).
 | `sum_ppm` | number | `10.0` | centroided peaks closer than this (ppm) are summed |
 | `gap_factor` | number | `3.0` | profile scans: a point spacing this many times its neighbours' is a stretch the instrument left out |
 | `precursor_tol` | number | `1.0` | m/z tolerance matching a scan's precursor to a target's |
+| `precursor_mz_tol` | number | `0.01` | m/z tolerance matching a scan's parent m/z to a peptide table row's precursor_mz (targeted methods) |
 | `find_peak` | true/false | `false` | LC-MS runs with a fixed time: find each peptide's elution peak near its rt (peptide table, minutes) and sum that peak's scans; rows with rt_start, rt_end keep them |
 | `find_fragment_peak` | true/false | `false` | LC-MS runs with a fixed time: find each fragment channel's elution peak from its whole ladder near the parent's rt (the parent's window searched too) and sum that peak's scans; flags elution_cut |
 | `fragment_peak_width` | number | `1.0` | with find_fragment_peak: the window is the apex +- this many peak widths at half maximum (wider than peak_width: beside the peak, reduced profile scans add no noise) |
