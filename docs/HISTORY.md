@@ -12439,7 +12439,7 @@ CSVs or mzML if wanted.
     and the sixth check is raised as designed (5.5 / 7.0 % of the undeuterated / fully
     deuterated control sets at two: the digest's identity problem, PLAN 34), named in `hxex
     info`, the Run tab and the analyse warning.
-452. **MS1 peptides fitted through the instrument's per-scan cut at K = 1** (2026-11-25;
+462. **MS1 peptides fitted through the instrument's per-scan cut at K = 1** (2026-11-25;
     PLAN Next steps 24, "MS1 peptides: design draft", step 1; the measured arm of item 449's
     second prototype, "split + cut, K = 1 only"). On a reduced-profile scan file that records
     its scans' noise (`[input.scans] scan_cut = "auto"`, item 314's rule), every target read
@@ -12503,7 +12503,7 @@ CSVs or mzML if wanted.
     8. The review table's 5 chosen K on MS1 parents are warned and ignored ("5 with a chosen
     K, 2 with a note only"). Record: hxex_private/analysis_examples/ms1_cut (README).
 
-453. **K > 1 through the per-scan cut, with the null drawn through the cut: evaluated on
+463. **K > 1 through the per-scan cut, with the null drawn through the cut: evaluated on
     real data, then on simulated spectra of known K, and kept** (2026-11-25; PLAN Next steps 24 step
     2). Scratch code on the `ms1-cut` branch (a patch beside the record): the K = 1 only rule
     for measurements with a record lifted to the highest step the population test decides with
@@ -12549,7 +12549,7 @@ CSVs or mzML if wanted.
     the states' difference residue by residue: the start of the bimodal-fragment work (next
     item).
 
-454. **The per-scan cut's response measured from the dataset's own undeuterated spectra**
+464. **The per-scan cut's response measured from the dataset's own undeuterated spectra**
     (2026-11-26; owner, 2026-11-25: "make the cut model instrument-agnostic"; PLAN Next steps
     24). The cut model's response, ``m(mu) = plateau / (1 + (half / mu)^steepness)`` with
     ``mu`` a peak's expected height over the noise its scan recorded, had two constants
@@ -12582,6 +12582,9 @@ CSVs or mzML if wanted.
     plateau of 1.4 (the heavier positions read above the natural shape there: the ion-type
     mixture of item 316, not the cut; the plateau is a scale the amplitude takes up). On the
     Orbitrap digest (another instrument): MS1 half 1.37, steepness 2.37 (86,460 readings of
-    924 spectra), a quarter below the built-in 1.88: the case the measurement is for. Record:
+    924 spectra), a quarter below the built-in 1.88: the case the measurement is for. The
+    polish takes converged measurements out every five iterations; the narrowing dropped the
+    per-measurement response and read the rest through the built-in one, now each keeps its own
+    (test ``test_the_polish_keeps_each_measurements_response_when_others_are_done``). Record:
     hxex_private/analysis_examples/ms1_cut (README "Step 2 evaluation" and "Known-K
     simulation", `step2/`, `sim/`, `scripts/simulate_k.py`).

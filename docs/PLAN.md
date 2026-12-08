@@ -1299,7 +1299,7 @@ Planned, not built:
        (the `fragments and` condition), the guide's "Fitting fragment ions through the cut"
        (renamed, peptides added), BUNDLE.md, `flags.md`. Reuse: the records are part of what a
        kept fit must share, so every MS1 spectrum of a reduced file is fitted again once.
-       BUILT 2026-11-25 (HISTORY 452): as designed; the fit result marks the rows fitted through the
+       BUILT 2026-11-25 (HISTORY 462): as designed; the fit result marks the rows fitted through the
        cut (`FitResult.cut`), which the review rule, the stage check and the window read. Check
        (that HISTORY item): the Orbitrap digest reproduces the measured arm, files without a
        cut are bit-identical, and the private targeted dataset's MS1 parents at K = 2 before
@@ -1359,9 +1359,9 @@ Planned, not built:
        apart; with a co-eluting stray every fit that can resolve it reads it as a population
        (through the cut 42 %, without 35 %, the ceiling 80 %). The cut model is right; the
        digest's rate is identity (item 34). KEPT (owner, 2026-11-25): K up to the test's
-       decided step through the cut, fragments included (HISTORY 453, branch `ms1-cut`);
+       decided step through the cut, fragments included (HISTORY 463);
        whether the branch merges is the owner's decision.
-       INSTRUMENT-AGNOSTIC (owner, 2026-11-25; built 2026-11-26, HISTORY 454): the
+       INSTRUMENT-AGNOSTIC (owner, 2026-11-25; built 2026-11-26, HISTORY 464): the
        response's two constants were one Orbitrap's; a read now measures each scan type's
        response from the dataset's undeuterated spectra (`hxex.io.cut_response`) and reads
        every spectrum through its scan type's, the built-in one standing in with a warning
@@ -2714,7 +2714,7 @@ Planned, not built:
     settled how a bimodal fragment enters residue-level uptake, so fragments were held at
     K = 1 (HISTORY 308) and the ladder analysis takes every fragment's K = 1 mean whatever its
     K (`analysis/fragments.py`, `fit.fits[1].means`). With K > 1 through the cut kept (item
-    24 step 2, HISTORY 453) fragments read their populations, and the private targeted
+    24 step 2, HISTORY 463) fragments read their populations, and the private targeted
     dataset's 4 s and 11 s vials are bimodal (owner).
     - **The physics.** Every fragment of a precursor comes from the same isolated molecules,
       so the populations enter every fragment with the precursor's shares; a fragment reads

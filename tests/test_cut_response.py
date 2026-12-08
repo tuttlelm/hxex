@@ -205,3 +205,33 @@ def test_a_read_measures_the_response_from_its_undeuterated_spectra(tmp_path, mo
     assert any("built-in response" in r.getMessage() and "stands in" in r.getMessage()
                for r in caplog.records)
     assert dataclasses.replace(alone.scans[0], half=2.0).at(np.array([500.0])).half == 2.0
+
+
+def test_the_polish_keeps_each_measurements_response_when_others_are_done():
+    """The polish takes converged measurements out every five iterations; the rest keep their
+    own response (the narrowing once dropped it for the built-in one)."""
+    from hxex.fit.polish import lm_polish
+    from hxex.model import Backend, MixtureBatch, PaddedBatch, shape_weights
+
+    cpu = Backend("cpu", "float64")
+    bins = np.arange(12, dtype=float)
+    shape = np.array([0.6, 0.3, 0.1])
+    lc = np.zeros((len(bins), 1))  # sigma 1 in the one scan
+    cut = [(np.array([1.0]), lc, 2.0, 3.0), (np.array([1.0]), lc, 6.0, 4.5)]
+
+    def model(obs, start):
+        batch = PaddedBatch.from_arrays([bins, bins], obs, [10.0, 10.0], cpu, cut=cut)
+        return MixtureBatch(batch, shape_weights([shape, shape], 1, cpu),
+                            cpu.tensor([[start[0][0]], [start[1][0]]]),
+                            cpu.tensor([[start[0][1]], [start[1][1]]]),
+                            cpu.tensor([[start[0][2]], [start[1][2]]])), batch.obs
+
+    truth = [(np.log(400.0), 0.0, -1.0), (np.log(300.0), 0.5, 0.0)]
+    exact, _ = model([np.zeros(len(bins))] * 2, truth)
+    obs = exact.predict().detach().numpy()
+    obs = [obs[: len(bins), 0], obs[: len(bins), 1] + np.random.default_rng(0).normal(0, 2, 12)]
+    # the first starts at its exact answer (done at the first check), the second away from it
+    m, o = model(obs, [truth[0], (np.log(60.0), -1.5, 1.5)])
+    losses = lm_polish(m, o, 60, max_step=0.05)  # small steps: still moving after the first is out
+    with torch.no_grad():
+        np.testing.assert_allclose(losses, m.nll(o).numpy(), rtol=1e-9, atol=1e-9)

@@ -178,8 +178,10 @@ def lm_polish(
                     theta, loss, lam, loss_ref = theta[keep], loss[keep], lam[keep], loss_ref[keep]
                     b, mask, obs_m, wgt = b[keep], mask[keep], obs_m[keep], wgt[keep]
                     shape_w, n_max, is_gauss = shape_w[:, keep], n_max[keep], is_gauss[keep]
-                    if cut is not None:
-                        cut = (cut[0][keep], cut[1][:, keep])
+                    if cut is not None:  # each measurement keeps its own response
+                        cut = (cut[0][keep], cut[1][:, keep],
+                               *(c[keep] if isinstance(c, torch.Tensor) else c
+                                 for c in cut[2:]))
                     if d_cap is not None:
                         d_cap = d_cap[keep]
                     pred_and_jac, loss_of = make_fns(b, shape_w, n_max, mask, obs_m, is_gauss,
