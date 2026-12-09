@@ -348,3 +348,121 @@ def test_a_run_measures_one_curve_per_scan_file_and_keeps_it(scan_project, tmp_p
                                            file=scan_file_names(stored.source,
                                                                 binned.spectrum_id))
     assert set(from_stored.files()) == set(m.files())
+
+
+# --- an update keeps fits: the kept fits take the run's noise curve --------------------------
+
+def _tested_config():
+    from hxex.population_test import PopulationTestConfig
+
+    return config(picker=PICK, population_test=PopulationTestConfig(simulations=4),
+                  fit=dataclasses.replace(config().fit, noise=NoiseConfig(
+                      "gaussian", percent=3.0, estimate="controls")))
+
+
+def _wider_library(monkeypatch):
+    """Every run from now on measures a shape misfit twice as wide as the data give (the
+    library a changed set of controls would give: more than the 1 % kept_curve keeps)."""
+    import hxex.misfit as misfit
+
+    real = misfit.shape_library
+
+    def wider(*a, **k):
+        lib = real(*a, **k)
+        return dataclasses.replace(lib, bands=tuple(
+            dataclasses.replace(b, variances=tuple(4.0 * v for v in b.variances),
+                                perbin_sd=2.0 * b.perbin_sd, excess_sd=2.0 * b.excess_sd)
+            for b in lib.bands))
+
+    monkeypatch.setattr(misfit, "shape_library", wider)
+
+
+def test_an_update_keeping_every_fit_tests_and_records_the_new_shape_misfit(
+        scan_project, tmp_path, monkeypatch, caplog):
+    """The run measured another shape misfit, every fit kept: the population test of the kept
+    spectra draws the new misfit (as a fresh run does) and the bundle records it."""
+    from hxex.population_test import PopulationTest
+
+    _, raw = scan_project
+    cfg, out = _tested_config(), tmp_path / "results"
+    before = run(raw, cfg, out=out)
+    assert before.fit.noise_curve.shape is not None
+    _wider_library(monkeypatch)
+    caplog.set_level("INFO")
+    updated = run(raw, cfg, out=out, overwrite=True)
+    n = len(raw)
+    assert any("keep their fit" in r.message and f"{n} of {n}" in r.message
+               for r in caplog.records)
+    fresh = run(raw, cfg)
+    new = fresh.fit.noise_curve.shape
+    assert new != before.fit.noise_curve.shape
+    assert updated.fit.noise_curve.shape == new
+    with open_bundle(out) as b:
+        assert b.fit().noise_curve.shape == new
+        assert b.manifest["noise_curve"]["shape"] == new.to_dict()
+    for f in dataclasses.fields(PopulationTest):
+        x = getattr(updated.population_test, f.name)
+        if isinstance(x, np.ndarray) and x.dtype.kind == "f" and x.ndim:
+            np.testing.assert_allclose(x, getattr(fresh.population_test, f.name),
+                                       rtol=1e-4, atol=1e-3, err_msg=f.name)
+
+
+@pytest.fixture(scope="module")
+def two_sample_project(tmp_path_factory):
+    """Two samples, each from its own six scan files (as :func:`scan_project`)."""
+    d = tmp_path_factory.mktemp("two")
+    rng = np.random.default_rng(1)
+    ions = IONS
+    runs = []
+    for sample in ("S", "T"):
+        for name, (level, width, t, role) in {"un": (0.3, 0.8, None, "undeut"),
+                                              "t60": (3.0, 1.2, 60.0, ""),
+                                              "fd": (8.0, 1.3, None, "fulldeut")}.items():
+            for rep in (1, 2):
+                path = write_mzml(d / f"{sample}_{name}_{rep}.mzML",
+                                  _noisy_scans(rng, ions, level, width))
+                runs.append(MzmlRun(path, sample, rep=rep, time=t, role=role))
+    targets = [MzmlTarget(PeptideEntry("", sample, pep, f"{10 * i + 1:04d}-{10 * i + 10:04d}",
+                                       10 * i + 1, 10 * i + 10, z,
+                                       extra={"rt": "5.04", "rt_start": "5.0",
+                                              "rt_end": "5.08"}))
+               for sample in ("S", "T") for i, (pep, z) in enumerate(ions)]
+    return read_mzml(runs, targets, project="p", config=MzmlConfig(), picker=PICK)
+
+
+def test_an_update_where_one_files_curve_moved_refits_that_file(two_sample_project, tmp_path,
+                                                                 monkeypatch, caplog):
+    """One scan file's curve moved by more than the kept share, the others not: the series of
+    that file are fitted again with its new curve and the other sample's kept (before, the kept
+    fits carried the stored curve and the run stopped at the merge)."""
+    import hxex.noise as noise
+
+    raw = two_sample_project
+    cfg, out = _tested_config(), tmp_path / "results"
+    before = run(raw, cfg, out=out)
+    measured = [f.file for f in before.fit.noise_curve.by_file]
+    moved = next(f for f in measured if f.startswith("T_"))
+    real = noise.file_noise
+
+    def one_moved(*a, **k):
+        curves, why = real(*a, **k)
+        return [dataclasses.replace(c, b1=1.2 * c.b1) if c.file == moved else c
+                for c in curves], why
+
+    monkeypatch.setattr(noise, "file_noise", one_moved)
+    caplog.set_level("INFO")
+    updated = run(raw, cfg, out=out, overwrite=True)
+    fresh = run(raw, cfg)
+    ids = np.asarray(updated.fit.spectrum_id, dtype=str)
+    n, kept = len(raw), int(np.char.startswith(ids, "p:S/").sum())
+    assert any("keep their fit" in r.message and f"{kept} of {n}" in r.message
+               for r in caplog.records), [r.message for r in caplog.records
+                                          if "fit" in r.message][:5]
+    # every file's curve the run's (the moved one new, the others kept within the share)
+    assert updated.fit.noise_curve.by_file == fresh.fit.noise_curve.by_file
+    kept_rows = np.char.startswith(ids, "p:S/")
+    for k in fresh.fit.k_values:  # sample S as before, sample T as a fresh run fits it
+        np.testing.assert_array_equal(updated.fit.fits[k].means[kept_rows],
+                                      before.fit.fits[k].means[kept_rows])
+        np.testing.assert_allclose(updated.fit.fits[k].means[~kept_rows],
+                                   fresh.fit.fits[k].means[~kept_rows], rtol=1e-4, atol=1e-6)

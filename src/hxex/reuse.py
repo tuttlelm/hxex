@@ -405,10 +405,16 @@ def reused_fits(path: str | Path | None, data, config, noise_curve,
                 log.info("the previous results' fits are kept although made with other "
                          "software (%s): the fitting code is the same, so they agree with a new "
                          "fit to the rounding of the arithmetic", "; ".join(other))
-            kept_fit = fit.select(old)
-            if data.role is not None:  # the run's roles (the fits do not depend on them)
-                import dataclasses
+            import dataclasses
 
+            # the run's noise curve, not the stored one: it gives the kept spectra the variances
+            # their fits were made with (only those spectra are kept), and it carries what the
+            # run measured besides, which the stored curve does not: the shape misfit the
+            # population test of the kept spectra draws, the dependability record the results
+            # are written with, and the other files' new curves (FitResult.merge needs one
+            # curve for the kept and the newly fitted spectra)
+            kept_fit = dataclasses.replace(fit.select(old), noise_curve=noise_curve)
+            if data.role is not None:  # the run's roles (the fits do not depend on them)
                 kept_fit = dataclasses.replace(kept_fit, role=np.asarray(data.role)[rows])
             return Reused(rows=rows, fit=kept_fit, made_with=tuple(other),
                           test=None if test is None or untest else test.select(old),

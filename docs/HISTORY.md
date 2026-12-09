@@ -12789,3 +12789,25 @@ CSVs or mzML if wanted.
     calculation of PLAN Next steps 17; the cause of the controls' far strays (picking or
     identity) is left open. Tests in tests/test_population_test.py; guide population-test.md
     "Small populations", outputs.md (`test_peak_1`), settings.md regenerated.
+
+470. **Fits kept by an update take the run's noise curve** (2026-12-09; found while
+    mapping the shape library's users for the owner's question whether it should be measured
+    only with the population test, private plans/shape_library_gate.md; owner: fix first, in its
+    own commit). `hxex run` replacing a bundle keeps the fits of unchanged spectra
+    (`hxex.reuse.reused_fits`, item 433), but the kept fits carried the bundle's STORED noise
+    curve: (a) the population test made again for the kept spectra (`pipeline._updated_part`)
+    drew the stored shape misfit, not the one the run had just measured, although `kept_curve`
+    logged "the population test's nulls are drawn again"; (b) with every fit kept the results
+    were written with the stored curve, its shape misfit and dependability record included
+    (`FitResult.merge` takes the first part's curve, and the kept fits were the only part); (c)
+    an update where one scan file's curve moved by more than the kept share (item 433) while
+    another file's spectra kept their fits stopped with "the parts were fitted with different
+    per-bin noise" at the merge (only where files hold different series, as two samples in
+    separate files do: with every ion in every file, a moved curve refits every series). Now
+    the kept fits take the run's curve (after `kept_curve`, which keeps the bundle's per-file
+    curves, `b1` and `c2` within the share, so the kept spectra's variances are those their
+    fits were made with). Results change only where an update kept fits while the shape misfit
+    moved by more than 1 % (their tests are now drawn with the new misfit) or a file's curve
+    moved (the run finishes). reuse.py is outside the engine fingerprint: no bundle fits again.
+    Tests in tests/test_file_noise.py (both failed before: the stored misfit in the update's
+    results; the merge error), with a two-sample scan-file fixture.
