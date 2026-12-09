@@ -8,12 +8,14 @@ tested every spectrum (:mod:`hxex.population_test`); a set adds up its spectra's
 the moments of their nulls, step by step (plus the covariance of the stored null draws of the
 replicates of one ion, which share the run's misfit draw: :func:`_ion_covariance`, HISTORY
 461), and has K + 1 populations when the step's p-value is
-below ``significance`` and the added population's mean share is at least ``min_population``
-(the run's settings), up to the first step that does not reject. A spectrum's added population
-counts in that mean only when it sits at least :data:`MIN_SEPARATION` (0.5 D) from the nearest
-other population of its K + 1 fit: one replicate splitting one envelope in two close halves
-would otherwise carry the mean of a set past the limit on its own (HISTORY 457: control sets
-at two 5-7 % -> about 1 %, nothing lost on known truth).
+below ``significance`` and the added population's mean share is at least ``min_population``,
+or at least the fit's own minimum with the median of its spectra's own peaks over the noise at
+least ``min_peak_sd`` (the run's settings; :func:`hxex.population_test.large_enough`), up to the
+first step that does not reject. A spectrum's added population counts in that mean (and its
+peak in that median) only when it sits at least :data:`MIN_SEPARATION` (0.5 D) from the nearest
+other population of its K + 1 fit (else both count as 0): one replicate splitting one envelope
+in two close halves would otherwise carry the mean of a set past the limit on its own (HISTORY
+457: control sets at two 5-7 % -> about 1 %, nothing lost on known truth).
 
 Which spectra count: the ones the analysis keeps (not rejected, not left out by
 ``[analysis.filters]``, :func:`hxex.analysis.left_out_spectra`). Spectra kept at one
@@ -74,8 +76,9 @@ MIN_SEPARATION = 0.5
 @dataclass(frozen=True)
 class SetTest:
     """The test of one set: ``K`` (:data:`NOT_TESTED_K`, 0, when the test held out every
-    spectrum of the set), the p-value and the mean added population of each step
-    (``p``, ``added``; NaN where the step was not tested), ``n_spectra`` (the set's spectra),
+    spectrum of the set), the p-value, the mean added population and the median of its
+    spectra's own peaks over the noise (noise sd) of each step (``p``, ``added``, ``peak``; NaN
+    where the step was not tested or the peaks not measured), ``n_spectra`` (the set's spectra),
     ``n_tested`` (those tested at the first step), ``undeuterated_two`` (a flag: the peptide's
     undeuterated set, in some sample of the run, has two populations or more), ``reason``
     (for people), ``n_decided`` (the steps that decide K: those up to ``decide_up_to``; the
@@ -91,6 +94,7 @@ class SetTest:
     reason: str
     n_decided: int | None = None  # None: every step
     more_populations_possible: bool = False
+    peak: tuple[float, ...] = ()
 
 
 def run_tests(results) -> list:
@@ -413,6 +417,13 @@ def set_step(t: SetTest) -> tuple[float, float]:
     return float(t.p[at]), float(t.added[at])
 
 
+def set_peak(t: SetTest) -> float:
+    """The median own peak over the noise (noise sd) of the added population at the step that
+    decided ``t`` (:func:`set_step`; NaN where not measured)."""
+    at = max(t.K - 2, 0)
+    return float(t.peak[at]) if at < len(t.peak) else math.nan
+
+
 def set_words(t: SetTest, significance: float | None = None) -> str:
     """``2 populations (p 1.0e-85)``: a set's number of populations and the p-value of the
     step that decided it (:func:`set_step`); a set at one whose first step passed the
@@ -428,6 +439,9 @@ def set_words(t: SetTest, significance: float | None = None) -> str:
             else "p < 1e-300")  # below the smallest number a float holds
     if t.K == 1 and significance is not None and p < significance and np.isfinite(added):
         text += f", population {100 * added:.0f} %"
+        peak = set_peak(t)
+        if np.isfinite(peak):
+            text += f", peak {peak:.0f} sd"
     return f"{head} ({text})"
 
 
@@ -468,6 +482,8 @@ def _one_set(rows, runs, config: PopulationTestConfig, steps, capped=frozenset()
     n_steps = len(steps)
     t_sum, m_sum, v_sum = np.zeros(n_steps), np.zeros(n_steps), np.zeros(n_steps)
     added: list[list[float]] = [[] for _ in range(n_steps)]
+    peaks: list[list[float]] = [[] for _ in range(n_steps)]
+    floor = 0.0  # the fit's own minimum population (the largest of the set's runs)
     n_live = np.zeros(n_steps, dtype=np.int64)
     n_close = np.zeros(n_steps, dtype=np.int64)  # added populations not counted: too close
     is_capped = False
@@ -478,6 +494,7 @@ def _one_set(rows, runs, config: PopulationTestConfig, steps, capped=frozenset()
     for g, i in rows:
         run = runs[g]
         test = run.test
+        floor = max(floor, float(getattr(test, "floor", 0.05)))
         if run.one[i]:
             continue
         if run.peptide[i] in capped and not run.undeut[i] and not run.accepted[i]:
@@ -498,18 +515,25 @@ def _one_set(rows, runs, config: PopulationTestConfig, steps, capped=frozenset()
                     draws[s].setdefault(run.ion[i], []).append(d)
             if np.isfinite(test.added_population[i, s]):
                 a = float(test.added_population[i, s])
+                own = getattr(test, "added_peak", None)  # None: a test made before the peaks
+                pk = math.nan if own is None else float(own[i, s])
                 if run.separation[i, s] < MIN_SEPARATION:  # one envelope split in two: not counted
-                    a, n_close[s] = 0.0, n_close[s] + 1
+                    a, pk, n_close[s] = 0.0, 0.0, n_close[s] + 1
                 added[s].append(a)
+                if np.isfinite(pk):
+                    peaks[s].append(pk)
             n_live[s] += 1
     for s in range(n_steps):
         v_sum[s] = max(v_sum[s] + 2.0 * _ion_covariance(draws[s]), 0.0)
     tested = n_live > 0
     p = np.where(tested, gamma_tail(t_sum, m_sum, v_sum), np.nan)
     mean_added = np.array([np.mean(a) if a else np.nan for a in added])
+    # the peaks only where every counted spectrum has one (tests made before them have none)
+    median_peak = np.array([np.median(pk) if pk and len(pk) == len(a) else np.nan
+                            for pk, a in zip(peaks, added, strict=True)])
     n_decided = decided_steps(config, steps)
     k, more = decided_and_flag(p[None, :], mean_added[None, :], tested[None, :], config,
-                               n_decided)
+                               n_decided, peak=median_peak[None, :], floor=floor)
     k, more = int(k[0]), bool(more[0])
     words = {1: "one", 2: "two", 3: "three"}
     if not tested[0] and (held["above"] or held["untested"]):
@@ -525,7 +549,9 @@ def _one_set(rows, runs, config: PopulationTestConfig, steps, capped=frozenset()
     else:
         at = max(k - 2, 0)  # the last step that added a population, else the first
         reason = (f"population test (set): {words.get(k, str(k))} (p = {p[at]:.2g}, added "
-                  f"population {mean_added[at]:.2f})")
+                  f"population {mean_added[at]:.2f}"
+                  + (f", its peak {median_peak[at]:.0f} noise sd" if np.isfinite(median_peak[at])
+                     else "") + ")")
         if n_close[at]:
             reason += (f"; {n_close[at]} spectr{'um' if n_close[at] == 1 else 'a'} with the added "
                        f"population under {MIN_SEPARATION:g} D from the other not counted")
@@ -534,4 +560,5 @@ def _one_set(rows, runs, config: PopulationTestConfig, steps, capped=frozenset()
                        f"decide_up_to {config.decide_up_to}: a flag only)")
     return SetTest(K=k, p=tuple(float(x) for x in p), added=tuple(float(x) for x in mean_added),
                    n_spectra=len(rows), n_tested=int(n_live[0]), undeuterated_two=False,
-                   reason=reason, n_decided=n_decided, more_populations_possible=more)
+                   reason=reason, n_decided=n_decided, more_populations_possible=more,
+                   peak=tuple(float(x) for x in median_peak))

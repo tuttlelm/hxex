@@ -584,7 +584,16 @@ run from 1 to `k_max - 1` and stop at the first that does not reject.
 Calibration on simulated single populations: about 1 % called two (HISTORY 139). The 0.10 was
 the owner's choice; HISTORY 212 justifies it on the noise simulation (the knee: false twos
 halved, real twos down by under 1 point; above it real 15-30 % minor populations are lost) and
-records why the real controls' false twos are not share artefacts.
+records why the real controls' false twos are not share artefacts. Re-evaluated under the noise
+model of HISTORY 461 (HISTORY 469): a share limit then removes no
+false two on simulated data and only loses real minor populations, while real controls show
+significant tiny components (mostly below 0.05, their own peaks 3-5 noise sd) that the limit
+stops. Since then a smaller added population also counts when it is at least `[run.fit]
+min_population` (0.05) and stands out of the noise: the tallest bin of its own component of the
+K + 1 fit is at least `min_peak_sd` (10) noise sd (the run's per-bin noise at the observed
+intensity, `hxex.noise.bin_variances`; for a set the median over the spectra counted, a close
+split counting 0 as its share does). A step is held back only when its population is both small
+and faint.
 
 **The width check (per spectrum): a flag (owner, 2026-10-26: not yet justified as a rule;
 HISTORY 175).** A deuterated population of mean mu D whose amides each hold at most the

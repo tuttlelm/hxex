@@ -306,13 +306,21 @@ def _population_test_table(t: PopulationTest) -> pa.Table:
             kind = types.get(name, pa.float64())
             cols[f"{name}_{k}"] = pa.array(values.tolist() if kind == pa.string() else values,
                                            type=kind)
+        cols[f"added_peak_{k}"] = pa.array(np.asarray(t.added_peak[:, s], dtype=np.float64),
+                                           type=pa.float64())
         cols[f"null_draws_{k}"] = _ragged(_rows(t.null_draws[:, s]), pa.float32())
     return pa.table(cols)
 
 
-def _read_population_test(table: pa.Table, config: dict, steps, d2o_fraction: float
-                          ) -> PopulationTest:
+def _read_population_test(table: pa.Table, config: dict, steps, d2o_fraction: float,
+                          floor: float = 0.05) -> PopulationTest:
+    """A test made before the added populations' peaks (HISTORY 469) reads with NaN peaks
+    and ``min_peak_sd`` None (the share alone decided it): a run then sees the setting changed and
+    redecides it (its null simulations kept)."""
     steps = tuple(int(k) for k in steps)
+    with_peaks = all(f"added_peak_{k}" in table.column_names for k in steps)
+    if not with_peaks:
+        config = {**config, "min_peak_sd": None}
     cfg = PopulationTestConfig.from_dict(config)
 
     def stack(name: str, dtype) -> np.ndarray:
@@ -330,6 +338,8 @@ def _read_population_test(table: pa.Table, config: dict, steps, d2o_fraction: fl
         selected_K=np.asarray(_col(table, "selected_K"), dtype=np.int64),
         criterion_K=np.asarray(_col(table, "criterion_K"), dtype=np.int64),
         d2o_fraction=float(d2o_fraction),
+        added_peak=stack("added_peak", np.float64) if with_peaks else None,
+        floor=float(floor),
     )
 
 
@@ -970,7 +980,8 @@ def write_bundle(
         if population_test is not None:
             _write_table(tmp, "population_test", _population_test_table(population_test), files,
                          steps=list(population_test.steps),
-                         d2o_fraction=population_test.d2o_fraction)
+                         d2o_fraction=population_test.d2o_fraction,
+                         floor=population_test.floor)
         components = _components_table(fit, bootstrap, controls, bootstrap_by_k)
         _write_table(tmp, "components", components, files, derived=True)
         if review is not None:
@@ -1660,9 +1671,12 @@ class Bundle:
             return None
         if "population_test" not in self._cache:
             entry = self.manifest["files"]["population_test.parquet"]
+            # the fit's own minimum population (a test made before it was stored: the fit's)
+            floor = entry.get("floor", self.manifest["configs"]["fit"].get("min_population",
+                                                                           0.05))
             self._cache["population_test"] = _read_population_test(
                 self._table("population_test"), self.manifest["configs"]["population_test"],
-                entry["steps"], entry["d2o_fraction"])
+                entry["steps"], entry["d2o_fraction"], floor)
         return self._cache["population_test"]
 
     def envelopes(self) -> EnvelopeTable | None:

@@ -1035,6 +1035,11 @@ Planned, not built:
    missed, and could serve as an adaptive floor in place of the fixed `min_population`
    (adaptive floors from the share's own error were tried and lose too many real populations,
    HISTORY 212). Not started; evaluate against the noise simulation's known populations first.
+   Partly done (owner, 2026-12-09; HISTORY 469): a fixed limit on
+   the added population's own peak over the noise beside the 0.10 share (`[run.population_test]
+   min_peak_sd`), chosen against fixed share limits and pure peak or signal limits on a
+   known-answer simulation and five real datasets; the per-set power calculation itself is not
+   built.
 18. **The GUI** (owner, 2026-11-03; HISTORY 231). A standalone Qt window, in addition to the
    command line and Python: the project editor and the user tables first, then running stages,
    results and review, and analysis views (section "GUI", phases G0-G4). G0 to G2 built

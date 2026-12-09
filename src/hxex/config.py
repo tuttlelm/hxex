@@ -2143,8 +2143,14 @@ _COMMENTS: dict[str, str] = {
                                         "seeing the evidence without it is below this; used "
                                         "by both the population test (self) and (set)",
     "run.population_test.min_population": "... and the further population is at least this "
-                                          "share of the molecules (for a set, its mean share); "
+                                          "share of the molecules (for a set, its mean share), "
+                                          "or a smaller one stands out of the noise (min_peak_sd); "
                                           "used by both the population test (self) and (set)",
+    "run.population_test.min_peak_sd": "a further population smaller than min_population (but at "
+                                    "least [run.fit] min_population) counts when the tallest "
+                                    "bin of its own envelope is at least this many noise "
+                                    "standard deviations (10; for a set, the median of its "
+                                    "spectra; false: the share alone decides)",
     "run.population_test.null": '"simulated", or "chi_square" for a quick first look without '
                                 "simulations (less exact)",
     "run.population_test.seed": "seed of the simulations",

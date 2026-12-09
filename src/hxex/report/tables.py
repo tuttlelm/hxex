@@ -499,6 +499,7 @@ def _test_columns(results: Results) -> dict[str, np.ndarray]:
     for s, k in enumerate(test.steps):
         out[f"test_p_{k}"] = np.asarray(test.p[:, s], dtype=float)
         out[f"test_null_{k}"] = np.asarray(test.null_kind[:, s], dtype=object)
+        out[f"test_peak_{k}"] = np.asarray(test.added_peak[:, s], dtype=float)
     # the fit at the K in effect: the step that added its last population (none at K = 1)
     step = {int(k) + 1: s for s, k in enumerate(test.steps)}
     narrow = np.asarray(test.narrow, dtype=bool)

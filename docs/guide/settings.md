@@ -323,7 +323,8 @@ Tests, against simulated spectra, how many populations each spectrum holds alone
 |---|---|---|---|
 | `simulations` | integer | `20` | simulated spectra per spectrum and step for the test's reference (20; time grows with it); used by both the population test (self) and (set) |
 | `significance` | number | `0.01` | a further population counts when the chance of seeing the evidence without it is below this; used by both the population test (self) and (set) |
-| `min_population` | number | `0.1` | ... and the further population is at least this share of the molecules (for a set, its mean share); used by both the population test (self) and (set) |
+| `min_population` | number | `0.1` | ... and the further population is at least this share of the molecules (for a set, its mean share), or a smaller one stands out of the noise (min_peak_sd); used by both the population test (self) and (set) |
+| `min_peak_sd` | number | `10.0` | a further population smaller than min_population (but at least [run.fit] min_population) counts when the tallest bin of its own envelope is at least this many noise standard deviations (10; for a set, the median of its spectra; false: the share alone decides) |
 | `null` | text | `"simulated"` | "simulated", or "chi_square" for a quick first look without simulations (less exact) |
 | `seed` | integer | `0` | seed of the simulations |
 | `decide_up_to` | integer | unset | the most populations the test decides (false: up to [run.fit] k_max); the steps above it use the chi-square reference without simulations and only flag more_populations_possible |

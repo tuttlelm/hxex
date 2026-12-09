@@ -33,10 +33,9 @@ hundred times.
    time in one sample, its replicates and charge states, are tested together: their improvements
    and their yardsticks are added up. A peptide has two populations at that time when the chance
    of seeing its improvement with only one population is below 1 in 100 (`significance = 0.01`),
-   and the second population holds at least 10 % of the molecules (`min_population = 0.10`).
-   That limit was checked on simulated data: up to 10 % it removes about half of the false
-   second populations and loses almost no real ones (under 1 percentage point); a higher limit
-   starts to discard real minor populations of 15 to 30 %. The share is the mean over the
+   and the second population is large enough: it holds at least 10 % of the molecules
+   (`min_population = 0.10`), or a smaller share that stands clearly out of the noise (see
+   [Small populations](#small-populations)). The share is the mean over the
    peptide's spectra of each one's second population, and a spectrum's second population counts
    only when it sits at least 0.5 deuterons away from the first. Closer than that, the spectrum
    has split one envelope into two halves rather than found a second form. One replicate doing
@@ -49,6 +48,40 @@ hundred times.
    place the residue in a tier (below).
 
 With `[run.fit] k_max = 3` the same steps are taken once more: two populations against three.
+
+### Small populations
+
+A second population needs more than a small chance to count: it must also be large enough. In
+real spectra, the fully deuterated and undeuterated controls (which hold one population) often
+show tiny extra populations that pass the chance test: a few percent of the molecules, far
+from the envelope, barely above the noise. They are stray signal, not a second form of the
+peptide, and a limit on the size stops them. A real minor population, on the other hand, is
+either large, or, when it is small, clearly visible above the noise in its own peaks.
+
+So a population counts when either is true:
+
+- it holds at least 10 % of the molecules (`min_population = 0.10`); or
+- it holds at least the fit's own smallest population (`[run.fit] min_population`, 5 %), and
+  the tallest peak of its own envelope stands at least 10 times its noise above zero
+  (`min_peak_sd = 10`; for a peptide's set, the middle value over its spectra).
+
+A small population is held back only when it is both small and faint. For example, a 7 %
+population whose tallest peak is 15 times its noise counts; a 7 % population at 6 times its
+noise does not. The [fits at each K](gui.md) say which limit held a population back
+("population 7 % < test minimum 10 % and peak 6 < 10 noise sd"), and `spectra.csv` gives each
+spectrum's peak as `test_peak_1`.
+
+`min_peak_sd = false` turns the second way off, so that the share alone decides (as it did
+before this rule). Results made before the peaks were stored are decided by the share alone until
+`hxex run` brings them up to date (it keeps the simulations and decides the test again).
+
+Why these numbers: on simulated replicate sets, where every population is real and nothing
+else is in the spectra, a share limit removes no false second population at all; it only
+loses real ones (10 % held back about a quarter of the real two-population sets the test
+found, most of them 3 to 8 % populations well apart from the first). On real data, the controls' tiny extra populations
+are small (mostly below 5 %) and faint (their peaks 3 to 5 times their noise). Against a
+fixed share limit that lets through as many of them, the two-way rule found 2 to 4 percentage
+points more of the simulated real second populations, mostly between 6 and 10 %.
 
 ### When a spectrum and its peptide disagree
 
@@ -294,7 +327,11 @@ variance (shape *μ*²/*σ*², scale *σ*²/*μ*): *p* is the share of that dist
 
 **The population test (self)** uses one spectrum's *T*, *μ*, and *σ*². The step adds a
 population when *p* < `significance` (0.01) and the population it adds holds at least
-`min_population` (10 %) of that spectrum.
+`min_population` (10 %) of that spectrum, or at least `[run.fit] min_population` (5 %) with a
+peak of at least `min_peak_sd` (10). Its peak is the tallest bin of that population's own envelope
+in the K + 1 fit, divided by the bin's noise standard deviation (the run's per-bin noise at the
+observed intensity, as above but with the observed in place of the prediction, or the
+spectrum's one noise level).
 
 **The population test (set)** adds up the three numbers of every spectrum in the set:
 
@@ -307,7 +344,8 @@ replicates), which drew the shape misfit together; spectra of different ions are
 and add nothing. Without a measured misfit the covariances are 0 and the spectra count as
 independent.
 The step adds a population when that *p* < 0.01 and the *mean* of the spectra's added
-populations is at least 10 %. In that mean, a spectrum's added population counts as 0 when its
+populations is at least 10 %, or at least 5 % with the *median* of their peaks at least 10. In
+that mean (and that median), a spectrum's added population (and its peak) counts as 0 when its
 K + 1 fit puts it less than 0.5 deuterons from the nearest other population (positions as
 measured, before the back-exchange correction); its *T*, *μ*, and *σ*² still enter the sums.
 On control sets, which hold one population, this took the share reading two from 5-7 % to
@@ -324,8 +362,8 @@ pooled. Two things follow:
   For example, with a typical null (*μ* = 3, *σ*² = 6 for each spectrum), three spectra each
   with *p* ≈ 0.002 and a fourth with *p* ≈ 0.8 give the set *p* ≈ 7 × 10⁻⁶.
 - One very strong spectrum can carry a set on its own, when the others show nothing (one with
-  *p* ≈ 10⁻⁸ and three with *p* ≈ 0.8 give the set *p* ≈ 2 × 10⁻⁵); the 10 % mean share, which
-  counts every spectrum, is then the guard. When the set passes, the other spectra show
+  *p* ≈ 10⁻⁸ and three with *p* ≈ 0.8 give the set *p* ≈ 2 × 10⁻⁵); the mean share and the
+  median peak, which count every spectrum, are then the guard. When the set passes, the other spectra show
   `K = 1 (self), K = 2 (set)`; when the share stops it, the strong one shows
   `K = 2 (self), K = 1 (set)` (see
   [When a spectrum and its peptide disagree](#when-a-spectrum-and-its-peptide-disagree)).

@@ -492,7 +492,8 @@ def test_narrow_component_is_the_flag_of_the_fit_at_the_spectrums_k():
     # steps one and two: the K = 2 and K = 3 fits' flags
     narrow = np.array([[True, False], [True, False], [False, True], [False, True]])
     test = SimpleNamespace(criterion_K=np.ones(4), steps=(1, 2), p=np.zeros((4, 2)),
-                           narrow=narrow, null_kind=np.full((4, 2), "simulated"), config=TEST)
+                           narrow=narrow, null_kind=np.full((4, 2), "simulated"), config=TEST,
+                           added_peak=np.full((4, 2), np.nan))
     cols = _test_columns(SimpleNamespace(population_test=test,
                                          effective_K=np.array([1, 2, 2, 3])))
     # K = 1 never; K = 2 the first step's flag; K = 3 the second's
@@ -634,6 +635,57 @@ def test_a_second_step_tests_two_against_three(mixed, tmp_path):
         stored = b.population_test()
     np.testing.assert_allclose(stored.null_draws, test.null_draws, rtol=1e-6)
     np.testing.assert_array_equal(stored.null_kind, test.null_kind)
+    np.testing.assert_allclose(stored.added_peak, test.added_peak)
+    assert stored.floor == test.floor == FIT.min_population
+    assert stored.config == test.config and stored.config.min_peak_sd == 10.0
+
+
+def test_a_small_population_that_stands_out_of_the_noise_counts():
+    """The test's minimum: an added population counts at 0.10 or more, or, between the fit's own
+    minimum (``floor``) and 0.10, when its own component's tallest bin is at least ``min_peak_sd``
+    noise sd; ``min_peak_sd`` None (false) leaves the share alone, and a peak not measured (NaN)
+    never counts."""
+    from hxex.population_test import large_enough, steps_K
+
+    cfg = PopulationTestConfig()
+    assert cfg.min_peak_sd == 10.0
+    added = np.array([0.30, 0.08, 0.08, 0.04, 0.08])
+    peak = np.array([2.0, 12.0, 6.0, 40.0, np.nan])
+    np.testing.assert_array_equal(large_enough(added, peak, cfg, 0.05),
+                                  [True, True, False, False, False])
+    off = dataclasses.replace(cfg, min_peak_sd=None)
+    np.testing.assert_array_equal(large_enough(added, peak, off, 0.05),
+                                  [True, False, False, False, False])
+    np.testing.assert_array_equal(large_enough(added, peak, cfg, 0.03),
+                                  [True, True, False, True, False])
+    p = np.full((5, 1), 1e-9)
+    ks = steps_K(p, added[:, None], np.ones((5, 1), bool), cfg, peak=peak[:, None], floor=0.05)
+    np.testing.assert_array_equal(ks, [2, 2, 1, 1, 1])
+    with pytest.raises(ValueError, match="min_peak_sd"):
+        PopulationTestConfig(min_peak_sd=-1.0)
+
+
+def test_a_test_stored_before_the_peaks_reads_with_the_share_alone(mixed, tmp_path):
+    """A bundle whose test has no peak columns (made before them) reads with NaN peaks and
+    min_peak_sd None, so its decisions stay those of the share alone and a run sees the setting
+    changed (it then redecides the test, keeping the null simulations)."""
+    import pyarrow.parquet as pq
+
+    from hxex.io import write_bundle
+    from hxex.io.bundle import _read_population_test
+
+    data, _, _ = mixed
+    sub = data.select(np.array([0, 6, 7]))
+    fit = fit_models(sub, FIT)
+    test = population_test(sub, fit, dataclasses.replace(TEST, simulations=3))
+    assert np.isfinite(test.added_peak).all()
+    write_bundle(tmp_path / "b", measurements=sub, fit=fit, population_test=test)
+    table = pq.read_table(tmp_path / "b" / "population_test.parquet")
+    old_table = table.drop([c for c in table.column_names if c.startswith("added_peak_")])
+    old = _read_population_test(old_table, {k: v for k, v in test.config.to_dict().items()
+                                            if k != "min_peak_sd"}, test.steps, test.d2o_fraction)
+    assert old.config.min_peak_sd is None and np.isnan(old.added_peak).all()
+    np.testing.assert_array_equal(old.selected_K, test.selected_K)
 
 
 def test_a_set_at_three_keeps_its_k_beside_the_described_two(tested_run):
@@ -1088,14 +1140,15 @@ def test_the_fits_at_each_k_say_what_the_test_decided(tested_run):
     i = 0
     sid = str(results.fit.spectrum_id[i])
 
-    def notes(p, added, kind="simulated"):
+    def notes(p, added, kind="simulated", peak=np.nan):
         test = results.population_test
         ps, ad, kd = test.p.copy(), test.added_population.copy(), test.null_kind.copy()
-        ps[i, 0], ad[i, 0], kd[i, 0] = p, added, kind
+        pk = test.added_peak.copy()
+        ps[i, 0], ad[i, 0], kd[i, 0], pk[i, 0] = p, added, kind, peak
         ks = test.selected_K.copy()  # the test's K follows the forced step
-        ks[i] = 2 if p < 0.01 and added >= 0.1 else 1
+        ks[i] = 2 if p < 0.01 and (added >= 0.1 or (added >= 0.05 and peak >= 10)) else 1
         changed = dataclasses.replace(results, population_test=dataclasses.replace(
-            test, p=ps, added_population=ad, null_kind=kd, selected_K=ks))
+            test, p=ps, added_population=ad, null_kind=kd, selected_K=ks, added_peak=pk))
         d = k_comparison_data(sid, changed)
         d = {**d, "passes": np.ones(len(d["k_values"]), dtype=bool)}  # the fit's rule apart
         return k_comparison_notes(d, 2)
@@ -1104,6 +1157,16 @@ def test_the_fits_at_each_k_say_what_the_test_decided(tested_run):
     assert notes(1e-21, 0.08) == ["population 8 % < test minimum 10 %",
                                   "population test (self) p-value 1.0e-21 < 0.01 not selected"]
     assert notes(1e-21, 0.3) == ["population test (self) p-value 1.0e-21 < 0.01 selected"]
+    # smaller than the test's minimum, but standing out of the noise: counts (min_peak_sd 10)
+    assert notes(1e-21, 0.08, peak=4.0) == [
+        "population 8 % < test minimum 10 % and peak 4 < 10 noise sd",
+        "population test (self) p-value 1.0e-21 < 0.01 not selected"]
+    assert notes(1e-21, 0.08, peak=15.0) == [
+        "population test (self) p-value 1.0e-21 < 0.01 selected"]
+    # below the fit's own minimum (0.05) no peak is enough, and none is named
+    assert notes(1e-21, 0.03, peak=40.0) == [
+        "population 3 % < test minimum 10 %",
+        "population test (self) p-value 1.0e-21 < 0.01 not selected"]
     assert notes(0.2, 0.3) == ["population test (self) p-value 0.2 ≥ 0.01 not selected"]
     assert notes(np.nan, np.nan, kind="") == ["population test (self): not tested"]
     # a passing step below the K the test chose says passed, not selected
@@ -1152,3 +1215,36 @@ def test_an_added_population_close_to_the_other_does_not_count_in_the_sets_share
     assert close.p == far.p  # the summed statistic is unchanged
     assert "1 spectrum with the added population under 0.5 D from the other not counted" \
         in close.reason
+
+
+def test_a_set_counts_a_small_population_by_the_median_of_its_peaks():
+    """A set's added population below 0.10 counts when it is at least the fit's own minimum and
+    the median of its spectra's own peaks is at least min_peak_sd; a spectrum whose added
+    population is too close to the other counts with a peak of 0 (as its share counts 0)."""
+    from types import SimpleNamespace
+
+    from hxex.analysis.set_test import _one_set, _Run
+
+    def one_set(peaks, separation=3.0, floor=0.05):
+        n = 4
+        test = SimpleNamespace(
+            statistic=np.full((n, 1), 30.0), null_mean=np.ones((n, 1)),
+            null_var=np.full((n, 1), 2.0), null_kind=np.full((n, 1), "simulated"),
+            added_population=np.full((n, 1), 0.07), added_peak=np.asarray(peaks)[:, None],
+            floor=floor)
+        sep = np.full((n, 1), 3.0)
+        sep[0, 0] = separation
+        run = _Run("", test, np.ones(n, bool), np.zeros(n, bool), np.zeros(n, bool),
+                   np.zeros((n, 1), bool), [("k",)] * n, [("p",)] * n, np.zeros(n, bool), sep)
+        return _one_set([(0, i) for i in range(n)], [run], PopulationTestConfig(), (1,))
+
+    bright = one_set([12.0, 14.0, 9.0, 20.0])
+    assert bright.K == 2 and bright.peak[0] == pytest.approx(13.0)
+    assert "its peak 13 noise sd" in bright.reason
+    assert one_set([4.0, 6.0, 9.0, 20.0]).K == 1  # median 7.5
+    assert one_set([12.0, 14.0, 9.0, 20.0], floor=0.08).K == 1  # below the fit's minimum
+    # the first spectrum's population too close: share and peak count as 0, median 11.5
+    close = one_set([30.0, 14.0, 9.0, 20.0], separation=0.1)
+    assert close.peak[0] == pytest.approx(11.5) and close.added[0] == pytest.approx(0.0525)
+    assert close.K == 2  # 0.0525 is at least the fit's minimum, 11.5 at least 10
+    assert one_set([30.0, 4.0, 9.0, 20.0], separation=0.1).K == 1  # median 6.5

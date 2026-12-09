@@ -12730,3 +12730,62 @@ CSVs or mzML if wanted.
     ``tests/test_gui_run.py`` (a real run: its stages, the marks at its end, ``fits_written``
     once), ``tests/test_gui.py``, ``tests/test_population_test.py``.
 
+469. **A small second population counts when it stands out of the noise** (owner,
+    2026-12-08: "support against the somewhat arbitrary 10 %"; 2026-12-09: "move forward with
+    the adaptive population minimum hybrid approach", the floor "use the other min_population",
+    10 sd, on by default). The case: the private targeted dataset's 22 min vial, residues
+    128-144 4+, whose K = 2 fit has a 9 % population 10 D above the other, p ~1e-20 to 1e-56,
+    held at one only by `[run.population_test] min_population` 0.10. Re-evaluated under the
+    current code (b5e6430: the noise model and null of item 461, the 0.5 D rule of item 457, fits
+    through the per-scan cut, items 462-464), private record
+    analysis_examples/min_population (README, scripts, sim/, real/, rules.txt):
+    - A known-answer simulation (three peptides, the case among them; tops 15,000, 60,000 and
+      240,000; 900 one-population and 2,280 two-population sets of four replicates; minor
+      shares 0.03-0.30, separations 1-10 D; counting noise alone, and with the benchmark's
+      measured response and ion-specific misfit). With counting noise alone the null is
+      calibrated (1 of 900 one-population sets at p < 0.01) and the share limit removes no false
+      two: real twos found 86.8 % with no limit, 79.4 % at 0.05, 62.2 % at 0.10; minors of
+      0.03-0.075 at 3 D apart or more found 98-100 % without a limit, 0-47 % at 0.10. With the
+      misfit, false twos 5.1 % without a limit and 3.8 % at 0.10: they are mid-sized splits
+      (median share ~0.2), which a share limit hardly touches (as item 212 found). Read shares
+      are unbiased, so the limit holds most real small populations; a set held at one reports
+      its K = 1 mean 0.03-0.15 D below the true average.
+    - Five real datasets' current-code bundles (benchmark, tutorial, the noisy set, the
+      Orbitrap digest and the targeted dataset through the cut). Control sets read two
+      20-24 % without a limit, 1.6-2.5 % at 0.10 on the Q-TOF data (11.1 % on the Orbitrap
+      digest, its other-species problem, PLAN 34). What the limit stops in the controls are
+      tiny components (mostly below 0.05) 2-8 D from the envelope whose own tallest bin is 3-5
+      noise sd: stray signal, which the null does not draw. Labelled sets with p < 0.01 held at
+      one by 0.10: 18 % benchmark and tutorial, 11 % noisy set, 4 % Orbitrap, 16 of 78
+      targeted MS1. The case's peptide is significant at 11 of 14 labelled vials, held at 8
+      (shares 0.056-0.093, own peaks 11.5-21 noise sd); its controls are not significant.
+    - Rules matched to the 0.10 limit's rate on the real Q-TOF control sets: a limit on the
+      peak alone, or on the whole minor curve over the noise, does not beat the share limit
+      (it finds more small minors and loses large minors in dim spectra, whose peaks are
+      4.5-9 sd). A step held back only when its population is both small and faint does:
+      "0.10, or at least a floor with a peak of at least k" finds 2-4 points more of the
+      simulated real twos at an equal real control rate. As built (floor 0.05, k 10): Q-TOF
+      controls 2.3 / 2.0 / 3.0 % against 1.8 / 1.6 / 2.5 at 0.10, simulated real twos found
+      70.2 % against 62.2 (counting noise) and 57.5 % against 49.5 (misfit), misfit false twos
+      4.2 % against 3.8, the Orbitrap digest's controls 11.1 -> 13.5 %, the targeted labelled
+      MS1 sets at two 38.5 -> 43.6 %. One seed.
+    Built: `[run.population_test] min_peak_sd` (10; false: the share alone). A step adds a
+    population when p < significance and the added population is at least `min_population`,
+    or at least `[run.fit] min_population` (0.05; the owner's choice of floor, the limit the
+    fit and the analysis filters already use, so no population the test lets through is left
+    out by them; a floor of 0.03 finds 0.8 points more at k 10 with 0.4 more Q-TOF benchmark
+    controls at two) with its own peak at least
+    `min_peak_sd` (`hxex.population_test.large_enough`). The peak (`added_peaks`): the tallest bin
+    of the added population's own component of the K + 1 fit over the bin's noise sd
+    (`hxex.noise.bin_variances`, the spectrum's per-bin noise at its observed intensity, as the
+    evaluation; the one noise level of the spectrum without a curve). A set takes the median of
+    its counted spectra's peaks, a close split (item 457) counting 0 as its share does. Stored
+    per step (`added_peak_K` in population_test.parquet, the floor in its manifest entry),
+    shown as `test_peak_K` in spectra.csv, in the fits at each K ("population 8 % < test
+    minimum 10 % and peak 4 < 10 noise sd") and in the set's reason. A test stored before the
+    peaks reads with `min_peak_sd` None (the share alone): `hxex run` sees the setting changed and
+    decides the test again, keeping its null simulations. population_test.py is in the engine
+    fingerprint, so every bundle fits once more on its next run. Not done: the per-set power
+    calculation of PLAN Next steps 17; the cause of the controls' far strays (picking or
+    identity) is left open. Tests in tests/test_population_test.py; guide population-test.md
+    "Small populations", outputs.md (`test_peak_1`), settings.md regenerated.

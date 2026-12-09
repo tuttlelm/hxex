@@ -16,8 +16,15 @@ of their nulls, with the covariance of the stored draws of the replicates of one
 share the misfit's draw), and a gamma with those moments gives its p-value
 (:func:`gamma_tail`; a chi-square null is a gamma too). A spectrum or set has at least K + 1
 populations when ``p < significance`` and the added population (the smallest share of the
-K + 1 fits, averaged over the set) is at least ``min_population``; the steps run from K = 1 and
-stop at the first that does not reject.
+K + 1 fits, averaged over the set) is at least ``min_population``, or, smaller than that but at
+least the fit's own minimum (``[run.fit] min_population``), stands out of the noise: the tallest
+bin of its own component of the K + 1 fit is at least ``min_peak_sd`` noise sd (the median over the
+set's spectra; :func:`added_peaks`); the steps run from K = 1 and stop at the first that does not
+reject. Re-evaluated under the noise model of HISTORY 461 (HISTORY 469): with no strays in the
+data the null is calibrated and a share limit only loses real populations; in real controls the
+significant small components it stops are both small and faint, while a real minor population is
+either at least 0.10 or stands out of the noise, so a step is held back only when its population
+is both below ``min_population`` and below ``min_peak_sd``.
 
 The width check, a flag only (owner, 2026-10-26: not yet justified as a rule; HISTORY 175): a
 population of mean mu deuterons whose amides each hold at most the D2O fraction r of the
@@ -97,7 +104,9 @@ class PopulationTestConfig:
     - ``simulations``: null simulations per spectrum and step (20: at 20 the sets' verdicts
       agree with 100 simulations on 97-99 % of sets).
     - ``significance``: a step adds a population when its p-value is below this (0.01).
-    - ``min_population``: ... and the added population's share is at least this (0.10).
+    - ``min_population``: ... and the added population's share is at least this (0.10),
+    - ``min_peak_sd``: ... or, smaller but at least ``[run.fit] min_population``, the tallest bin of
+      its own component is at least this many noise sd (10; None: the share alone decides).
     - ``null``: ``'simulated'`` (each spectrum's own null) or ``'chi_square'`` (no
       simulation: a quick look, about 96 % of the sets' verdicts of the simulated null).
     - ``seed``: of the null simulations.
@@ -110,6 +119,7 @@ class PopulationTestConfig:
     simulations: int = 20
     significance: float = 0.01
     min_population: float = 0.10
+    min_peak_sd: float | None = 10.0
     null: str = "simulated"
     seed: int = 0
     decide_up_to: int | None = None
@@ -121,6 +131,10 @@ class PopulationTestConfig:
             raise ValueError("significance must be between 0 and 1")
         if not 0.0 <= self.min_population < 0.5:
             raise ValueError("min_population must be in [0, 0.5)")
+        if self.min_peak_sd is not None and (isinstance(self.min_peak_sd, bool)
+                                          or not float(self.min_peak_sd) >= 0.0):
+            raise ValueError("min_peak_sd must be a number of noise sd, at least 0 (false: the "
+                             "share alone decides)")
         if self.null not in NULLS:
             raise ValueError(f"null must be one of {', '.join(NULLS)}")
         if self.seed < 0:
@@ -163,10 +177,14 @@ class PopulationTest:
     ``'flat'``: simulated, but every draw the same (no p-value: not tested); ``''``:
     untested, the fits missing or failed), ``null_draws`` the simulated statistics ``(M, S,
     simulations)`` (NaN for the others), ``added_population`` the smallest share of the K + 1
-    fit, ``narrow`` the width check's flag (the K + 1 fit has a component narrower than
-    deuterium allows; a flag only), ``p`` the spectrum's own p-value. ``selected_K`` is each
+    fit, ``added_peak`` the tallest bin of that population's own component over its noise sd
+    (:func:`added_peaks`; NaN where not measured, as in tests made before it), ``narrow`` the
+    width check's flag (the K + 1 fit has a component narrower than deuterium allows; a flag
+    only), ``p`` the spectrum's own p-value. ``selected_K`` is each
     spectrum's K by the test (tested as a set of one), ``criterion_K`` the K the fit's
-    criterion chose. ``d2o_fraction`` is the r of the width check."""
+    criterion chose. ``d2o_fraction`` is the r of the width check, ``floor`` the fit's own
+    minimum population (``[run.fit] min_population``), the least a population that stands out of
+    the noise may be."""
 
     config: PopulationTestConfig
     steps: tuple[int, ...]
@@ -181,6 +199,13 @@ class PopulationTest:
     selected_K: np.ndarray
     criterion_K: np.ndarray
     d2o_fraction: float
+    added_peak: np.ndarray | None = None
+    floor: float = 0.05
+
+    def __post_init__(self):
+        if self.added_peak is None:
+            object.__setattr__(self, "added_peak", np.full(np.shape(self.added_population),
+                                                           np.nan))
 
     def __len__(self) -> int:
         return len(self.selected_K)
@@ -200,7 +225,7 @@ class PopulationTest:
         if n_decided >= len(self.steps):
             return np.zeros(len(self), dtype=bool)
         return decided_and_flag(self.p, self.added_population, self.tested(), self.config,
-                                n_decided)[1]
+                                n_decided, peak=self.added_peak, floor=self.floor)[1]
 
     @classmethod
     def merge(cls, parts: Sequence[PopulationTest], rows: Sequence[Sequence[int]]
@@ -209,7 +234,8 @@ class PopulationTest:
         :meth:`hxex.fit.FitResult.merge`)."""
         first = parts[0]
         if any(p.config != first.config or p.steps != first.steps
-               or p.d2o_fraction != first.d2o_fraction for p in parts):
+               or p.d2o_fraction != first.d2o_fraction or p.floor != first.floor
+               for p in parts):
             raise ValueError("the parts were tested with different settings")
         positions = np.concatenate([np.asarray(r, dtype=np.int64) for r in rows])
         order = np.argsort(positions)
@@ -224,7 +250,7 @@ class PopulationTest:
 
 
 _ARRAYS = ("statistic", "null_mean", "null_var", "null_kind", "null_draws", "added_population",
-           "narrow", "p", "selected_K", "criterion_K")
+           "added_peak", "narrow", "p", "selected_K", "criterion_K")
 
 
 def gamma_tail(t, mean, var) -> np.ndarray:
@@ -263,19 +289,35 @@ def narrow_components(fit: FitResult, k: int, d2o_fraction: float) -> np.ndarray
     return np.asarray(hit.any(axis=1), dtype=bool)
 
 
+def large_enough(added, peak, config: PopulationTestConfig, floor: float) -> np.ndarray:
+    """Whether an added population counts by its size: at least ``min_population``, or at least
+    ``floor`` (the fit's own minimum) with its own component's tallest bin at least ``min_peak_sd``
+    noise sd (``peak``; NaN: not measured, the share alone decides)."""
+    added = np.asarray(added, dtype=float)
+    with np.errstate(invalid="ignore"):
+        out = added >= config.min_population
+        if config.min_peak_sd is not None and peak is not None:
+            peak = np.broadcast_to(np.asarray(peak, dtype=float), added.shape)
+            out = out | ((added >= floor) & (peak >= float(config.min_peak_sd)))
+    return out
+
+
 def steps_K(p: np.ndarray, added: np.ndarray, usable: np.ndarray,
-            config: PopulationTestConfig) -> np.ndarray:
+            config: PopulationTestConfig, *, peak: np.ndarray | None = None,
+            floor: float = 0.05) -> np.ndarray:
     """The number of populations of each row from its steps (``(N, S)`` p-values, added
-    populations, and whether the step can be used): one, plus one for every step in order that
-    rejects (``p < significance``, added population at least ``min_population``), up to the
-    first that does not."""
+    populations, and whether the step can be used; ``peak`` the added populations' own peaks
+    over the noise, ``floor`` the fit's own minimum): one, plus one for every step in order that
+    rejects (``p < significance``, and the added population large enough,
+    :func:`large_enough`), up to the first that does not."""
     n_rows, n_steps = p.shape
     k = np.ones(n_rows, dtype=np.int64)
     going = np.ones(n_rows, dtype=bool)
     for s in range(n_steps):
         with np.errstate(invalid="ignore"):
             rejects = (usable[:, s] & (p[:, s] < config.significance)
-                       & (added[:, s] >= config.min_population))
+                       & large_enough(added[:, s], None if peak is None else peak[:, s],
+                                      config, floor))
         going &= rejects
         k += going
     return k
@@ -290,13 +332,15 @@ def decided_steps(config: PopulationTestConfig, steps: Sequence[int]) -> int:
 
 
 def decided_and_flag(p: np.ndarray, added: np.ndarray, usable: np.ndarray,
-                     config: PopulationTestConfig, n_decided: int
+                     config: PopulationTestConfig, n_decided: int, *,
+                     peak: np.ndarray | None = None, floor: float = 0.05
                      ) -> tuple[np.ndarray, np.ndarray]:
     """The number of populations of each row from its decided steps (the first ``n_decided``;
     :func:`steps_K`) and whether the steps above them would add one
     (``more_populations_possible``)."""
-    k = steps_K(p[:, :n_decided], added[:, :n_decided], usable[:, :n_decided], config)
-    more = steps_K(p, added, usable, config) > k
+    k = steps_K(p[:, :n_decided], added[:, :n_decided], usable[:, :n_decided], config,
+                peak=None if peak is None else peak[:, :n_decided], floor=floor)
+    more = steps_K(p, added, usable, config, peak=peak, floor=floor) > k
     return k, more
 
 
@@ -341,6 +385,7 @@ def population_test(
     kind = np.full(shape, UNTESTED, dtype=object)
     draws = np.full((m, n_steps, n_sim), np.nan, dtype=np.float32)
     added = np.full(shape, np.nan)
+    peak = np.full(shape, np.nan)
     narrow = np.zeros(shape, dtype=bool)
     chi_mean, chi_var = chi_square_moments()
     n_decided = decided_steps(config, steps)
@@ -356,6 +401,7 @@ def population_test(
         kind[screened, s] = SCREENED
         null_mean[screened, s], null_var[screened, s] = chi_mean, chi_var
         added[both, s] = np.nanmin(fit.fits[k + 1].populations[both], axis=1)
+        peak[both, s] = added_peaks(data, fit, k + 1, np.flatnonzero(both))
         narrow[:, s] = both & narrow_components(fit, k + 1, d2o_fraction)
         if config.null == "simulated" and s < n_decided:
             plans.append((s, k, np.flatnonzero(both)))
@@ -416,8 +462,11 @@ def population_test(
     tested = ~np.isin(kind.astype(str), NOT_TESTED)
     p = np.where(tested, gamma_tail(statistic, null_mean, null_var), np.nan)
     added = np.where(kind == SCREENED, np.nan, added)  # no K + 1 fit to say
+    peak = np.where(kind == SCREENED, np.nan, peak)
     usable = tested
-    selected, more = decided_and_flag(p, added, usable, config, n_decided)
+    floor = float(fit.config.min_population)
+    selected, more = decided_and_flag(p, added, usable, config, n_decided, peak=peak,
+                                      floor=floor)
     criterion = np.asarray(fit.selected_K, dtype=np.int64)
     if narrow.any():
         log.info("population test (self): %d spectra have a component narrower than deuterium "
@@ -435,7 +484,39 @@ def population_test(
         config=config, steps=steps, statistic=statistic, null_mean=null_mean, null_var=null_var,
         null_kind=kind.astype(str), null_draws=draws, added_population=added, narrow=narrow,
         p=p, selected_K=selected, criterion_K=criterion, d2o_fraction=float(d2o_fraction),
+        added_peak=peak, floor=floor,
     )
+
+
+def added_peaks(data: Measurements, fit: FitResult, k: int, rows) -> np.ndarray:
+    """``(len(rows),)``: how far the smallest population of each measurement's K = ``k`` fit
+    stands out of the noise: the tallest bin of its own component (the fitted curve of that
+    population alone, :func:`hxex.report.curves.component_curves`) over the bin's noise sd,
+    the spectrum's per-bin noise where the fit has a curve (:func:`hxex.noise.bin_variances`,
+    which describes the spectrum alone), else the one sd the spectrum was fitted with. NaN
+    where the fit is missing."""
+    from .noise import bin_variances
+    from .report.curves import component_curves
+
+    rows = np.asarray(rows, dtype=np.int64)
+    out = np.full(len(rows), np.nan)
+    if not len(rows):
+        return out
+    f = fit.fits[k]
+    if fit.noise_curve is not None:
+        var = bin_variances([data.observed[i] for i in rows], data.charges()[rows],
+                            fit.noise_curve, files=data.files()[rows])
+    else:
+        var = [np.full(len(data.bins[i]), float(fit.obs_scale[i]) ** 2) for i in rows]
+    for j, i in enumerate(rows):
+        A = np.asarray(f.A[i], dtype=float)
+        if not np.all(np.isfinite(A)) or not np.all(np.isfinite(f.n[i])):
+            continue
+        curve = component_curves(np.asarray(data.bins[i], dtype=float), A, f.n[i], f.p[i],
+                                 np.asarray(data.shapes[i], dtype=float))[int(np.argmin(A))]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            out[j] = float(np.nanmax(curve / np.sqrt(var[j])))
+    return out
 
 
 def _kept_nulls(previous: PopulationTest | None, config: PopulationTestConfig, k: int,

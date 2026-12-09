@@ -145,7 +145,7 @@ def set_note(d: dict) -> str | None:
     every replicate and charge state of the peptide in its sample at that time, as against
     the spectrum's own, "(self)" (owner, 2026-11-18). Information only (owner, 2026-11-17):
     the spectrum keeps its own K; the analysis uses the set's."""
-    from ..analysis.set_test import set_step
+    from ..analysis.set_test import set_peak, set_step
 
     t = d.get("set")
     if t is not None and int(t.K) == 0:  # every spectrum of the set held out of its test
@@ -162,12 +162,15 @@ def set_note(d: dict) -> str | None:
     least = test.get("min_population")
     if int(t.K) == 1 and p < sig and np.isfinite(added) and least is not None:
         text += f", population {_share(added)} < {_share(least)}"
+        limit, peak = test.get("min_peak_sd"), set_peak(t)
+        if limit is not None and np.isfinite(peak) and added >= test.get("floor", 0.0):
+            text += f" and peak {peak:.0f} < {limit:g} noise sd"
     return f"{text}: {tail}"
 
 
 def _test_steps(results: Results, i: int) -> dict | None:
     """The population test of fit row ``i`` step by step (:func:`k_comparison_data`)."""
-    from ..population_test import NOT_TESTED, decided_steps
+    from ..population_test import NOT_TESTED, decided_steps, large_enough
 
     test = results.population_test
     if test is None:
@@ -178,16 +181,32 @@ def _test_steps(results: Results, i: int) -> dict | None:
     for s, k in enumerate(test.steps):
         p = float(test.p[i, s])
         added = float(test.added_population[i, s])
+        peak = float(test.added_peak[i, s])
         kind = str(test.null_kind[i, s])
-        adds = (kind not in NOT_TESTED and np.isfinite(p) and p < cfg.significance
-                and added >= cfg.min_population)
-        steps[k + 1] = {"p": p, "added": added, "kind": kind, "decides": s < n_decided,
-                        "adds": bool(adds), "reached": reached}
+        big = bool(large_enough(added, peak, cfg, test.floor))
+        adds = (kind not in NOT_TESTED and np.isfinite(p) and p < cfg.significance and big)
+        steps[k + 1] = {"p": p, "added": added, "peak": peak, "big": big, "kind": kind,
+                        "decides": s < n_decided, "adds": bool(adds), "reached": reached}
         reached = reached and bool(adds)
     return {"by": int(test.selected_K[i]) == int(results.fit.selected_K[i]),
             "k": int(test.selected_K[i]),
             "significance": float(cfg.significance),
-            "min_population": float(cfg.min_population), "steps": steps}
+            "min_population": float(cfg.min_population),
+            "min_peak_sd": None if cfg.min_peak_sd is None else float(cfg.min_peak_sd),
+            "floor": float(test.floor), "steps": steps}
+
+
+def _test_minimum(step: dict, test: dict) -> str:
+    """Why a population too small for the test is: below its minimum share, and, where a
+    smaller one that stands out of the noise would count, not standing out enough (or below the
+    fit's own minimum)."""
+    text = f"test minimum {_share(test['min_population'])}"
+    limit = test.get("min_peak_sd")
+    if limit is None or not np.isfinite(step.get("peak", np.nan)):
+        return text
+    if step["added"] < test.get("floor", 0.0):
+        return text
+    return f"{text} and peak {step['peak']:.0f} < {limit:g} noise sd"
 
 
 def _share(x: float) -> str:
@@ -211,8 +230,8 @@ def k_comparison_notes(d: dict, k: int) -> list[str]:
     below = []  # (share, the minimum it is below)
     if not d["passes"][j]:
         below.append((d["smallest"][j], f"fit minimum {_share(d['fit_min'])}"))
-    if tested and step["added"] < test["min_population"]:
-        below.append((step["added"], f"test minimum {_share(test['min_population'])}"))
+    if tested and not step.get("big", step["added"] >= test["min_population"]):
+        below.append((step["added"], _test_minimum(step, test)))
     notes = []
     if below:
         shares = {_share(x) for x, _ in below}
