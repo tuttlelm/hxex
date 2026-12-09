@@ -18,8 +18,8 @@ one population) and gives the population test's null its size:
   top or width, a skew: :func:`legendre_basis`); the coefficients carry a counting variance
   from the curve, which is taken out;
 - the controls are pooled by **brightness band** (their tallest observed bin, bands a factor
-  :data:`BAND_FACTOR` wide from the dimmest control up, thin ones merged so that each holds at
-  least :data:`MIN_BAND` controls where the controls allow: :func:`_band_edges`):
+  :data:`BAND_FACTOR` wide from the dimmest control up, widened where needed so that each holds
+  at least :data:`MIN_BAND` controls where the controls allow: :func:`_band_edges`):
   per band the median coefficients (the mean shape every spectrum of that brightness
   carries), their robust variances beyond counting, the share of that variance the replicates
   of one ion have in common (the **shared share**), and the **per-bin leftover** after the
@@ -269,11 +269,12 @@ class ShapeLibrary:
 def _band_edges(tops: np.ndarray) -> list[float]:
     """Bands of the tallest observed bin a factor :data:`BAND_FACTOR` wide (edges at 1,000
     times powers of the factor, whatever the instrument's units), from the dimmest control
-    to the brightest; a band with fewer than :data:`MIN_BAND` controls is merged with the next
-    brighter one (the brightest leftover with the one below it), so that the bright end,
-    where the misfit grows, keeps its own bands as long as it has the controls for them
-    (bands of equal counts put every control above 134,000 of a dataset into one band and
-    averaged the brightest controls' flattened top away; built check, 2026-12-07)."""
+    to the brightest; a band with fewer than :data:`MIN_BAND` controls is widened to take in
+    the next brighter one (a short brightest band is taken in by the one below it), so that
+    the bright end, where the misfit grows, keeps its own bands as long as it has the
+    controls for them (bands of equal counts put every control above 134,000 of a dataset
+    into one band and averaged the brightest controls' flattened top away; built check,
+    2026-12-07)."""
     tops = np.asarray(tops, dtype=np.float64)
     lo, hi = float(max(tops.min(), 1.0)), float(tops.max())
     k0 = int(np.floor(np.log(lo / BAND_ANCHOR) / np.log(BAND_FACTOR)))
@@ -553,9 +554,32 @@ def _pct(x: float) -> str:
     return f"{100 * x:.1f} %"
 
 
+def _whole_run(b: ShapeBand) -> bool:
+    return b.low <= 0 and np.isinf(b.high)
+
+
 def _band_text(b: ShapeBand) -> str:
-    high = "up" if np.isinf(b.high) else f"{b.high:,.0f}"
-    return f"{b.low:,.0f} to {high}"
+    """The controls of a band in words: every control of the run for a band without limits,
+    else those whose tallest bin (in the run's intensity units) is within its edges."""
+    if _whole_run(b):
+        return "all of the run's controls"
+    if np.isinf(b.high):
+        return f"controls with a tallest bin of {b.low:,.0f} or more"
+    if b.low <= 0:
+        return f"controls with a tallest bin below {b.high:,.0f}"
+    return f"controls with a tallest bin of {b.low:,.0f} or more and below {b.high:,.0f}"
+
+
+def band_edges(b: ShapeBand) -> str:
+    """A band's edges in short form (``hxex info``): a band holds the controls whose tallest
+    bin is at least its lower edge and below its upper one."""
+    if _whole_run(b):
+        return "all controls"
+    if np.isinf(b.high):
+        return f">= {b.low:,.0f}"
+    if b.low <= 0:
+        return f"< {b.high:,.0f}"
+    return f"{b.low:,.0f} to < {b.high:,.0f}"
 
 
 def library_checks(library: ShapeLibrary | None, *, n_bright: int | None = None
@@ -592,17 +616,18 @@ def library_checks(library: ShapeLibrary | None, *, n_bright: int | None = None
     state = MEASURED
     if thin or none:
         state = THIN if thin else NONE  # thin: some band draws the independent per-bin misfit
-        if thin:
-            text += ("; band" + ("s " if len(thin) > 1 else " ")
-                     + " and ".join(_band_text(b) for b in thin)
-                     + f" {'have' if len(thin) > 1 else 'has'} fewer than {MIN_BAND} "
-                     "controls: the test's null there takes an independent per-bin misfit of "
-                     "the measured size instead")
-        if none:
-            text += ("; band" + ("s " if len(none) > 1 else " ")
-                     + " and ".join(_band_text(b) for b in none)
-                     + f" {'have' if len(none) > 1 else 'has'} fewer than {MIN_TABLE} "
-                     "controls: spectra there take the nearest measured band's misfit")
+        if len(bands) == 1 and thin:  # every control of the run in one band, short of MIN_BAND
+            text = (f"shape misfit: {bands[0].n} controls found, {MIN_BAND} needed to measure "
+                    "its shape; the population test's simulated spectra carry an independent "
+                    "bin-by-bin misfit of the measured size instead")
+        else:
+            for b in thin:
+                text += (f"; {_band_text(b)}: {b.n} found, {MIN_BAND} needed to measure the "
+                         "shape; the simulated spectra carry an independent bin-by-bin misfit "
+                         "of the measured size instead")
+        for b in none:
+            text += (f"; {_band_text(b)}: {b.n} found, {MIN_TABLE} needed to measure any "
+                     "misfit; spectra take the misfit of the nearest band that has one")
     checks = [Check("shape_bands", state, text if state != MEASURED else "",
                     {"bands": [{"low": b.low, "high": None if np.isinf(b.high) else b.high,
                                 "n": b.n, "state": b.state,
@@ -618,12 +643,10 @@ def library_checks(library: ShapeLibrary | None, *, n_bright: int | None = None
                 + f" of the misfit (from {min(b.n_replicated for b in with_share)} to "
                 f"{max(b.n_replicated for b in with_share)} control ions with replicates per "
                 "band)")
-        if assumed:
-            text += ("; band" + ("s " if len(assumed) > 1 else " ")
-                     + " and ".join(_band_text(b) for b in assumed)
-                     + f" {'have' if len(assumed) > 1 else 'has'} fewer than "
-                     f"{MIN_REPLICATED} such ions: every draw there is shared (the cautious "
-                     "side for sets)")
+        for b in assumed:
+            text += (f"; {_band_text(b)}: {b.n_replicated} ions with replicates found, "
+                     f"{MIN_REPLICATED} needed to measure how much of the misfit replicates "
+                     "share; every draw is taken as shared (the cautious side for sets)")
         checks.append(Check("shared_share", MEASURED if not assumed else THIN,
                             text if assumed else "",
                             {"shared": [_num(b.shared) for b in measured],

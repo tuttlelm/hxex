@@ -1997,20 +1997,23 @@ def _shape_text(fit) -> str:
     if library is None or not library.bands or not library.n_controls:
         return ("none measured (no usable control with a K = 1 fit): the population test's "
                 "null carries the counting noise alone")
+    from hxex.misfit import MIN_BAND, MIN_TABLE, band_edges
+
     parts = []
     for b in library.bands:
-        high = "up" if np.isinf(b.high) else f"{b.high:,.0f}"
+        edges = band_edges(b)
         if b.state == "measured":
             sd = 100 * np.sqrt(np.clip(b.variances, 0, None))
-            parts.append(f"{b.low:,.0f}-{high}: {b.n} controls, tilt {sd[0]:.1f} %, top "
+            parts.append(f"{edges}: {b.n} controls, tilt {sd[0]:.1f} %, top "
                          f"{sd[1]:.1f} %, skew {sd[2]:.1f} %"
                          + (f", per bin {100 * b.perbin_sd:.1f} %" if b.perbin_sd > 0 else "")
                          + (f", shared {b.shared:.2f}" if np.isfinite(b.shared) else ""))
         elif b.state == "thin":
-            parts.append(f"{b.low:,.0f}-{high}: {b.n} controls (thin), per bin "
+            parts.append(f"{edges}: {b.n} controls, {MIN_BAND} needed for the shape; per bin "
                          f"{100 * b.excess_sd:.1f} % independent")
         else:
-            parts.append(f"{b.low:,.0f}-{high}: {b.n} controls (too few: the nearest band's)")
+            parts.append(f"{edges}: {b.n} controls, {MIN_TABLE} needed; the nearest band's "
+                         "misfit")
     return (f"from {library.n_controls} controls, the null's misfit by the tallest bin "
             "(sd of each component): " + "; ".join(parts))
 

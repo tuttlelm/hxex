@@ -127,10 +127,10 @@ against spectra made from its one-population fit with the noise *and* that misfi
   as three smooth shapes along the envelope (a tilt, a flattened top or width, and a skew),
   each with its size, plus whatever is left bin by bin.
 - The controls are pooled by **brightness** (their tallest bin, in bands a factor of three
-  wide from the dimmest control up, thin bands merged so that each holds at least twenty
-  controls): per band *hxex* records the typical shape, how much it varies
-  from spectrum to spectrum beyond the noise, how much of that variation an ion's replicates
-  have in common (the **shared share**), and the size of the bin-by-bin leftover.
+  wide from the dimmest control up, widened where needed so that each holds at least twenty
+  controls): per band *hxex* records the typical shape, how much it varies from spectrum
+  to spectrum beyond the noise, how much of that variation an ion's replicates have in
+  common (the **shared share**), and the size of the bin-by-bin leftover.
 - The test then draws each spectrum's twenty one-population copies with the misfit of its
   band, so that a flattened top of the size the run's controls show is not taken for a second
   population, while a departure larger than that still is. The replicates of one ion draw

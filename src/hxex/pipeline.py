@@ -697,10 +697,10 @@ def _shape_part(curve, picked, meas: Measurements, config: RunConfig, files, mea
     library = shape_library(obs, pred, var, [ion_identity(r) for r in meas.random_id[idx]])
     checks = dependability(curve, library)
     sizes = [np.sqrt(sum(b.variances)) for b in library.bands if b.state == "measured"]
-    log.info("shape misfit measured from %d controls in %d brightness band%s%s: the "
-             "population test's null draws it", library.n_controls, len(library.bands),
-             "s" if len(library.bands) != 1 else "",
-             f" (misfit {100 * min(sizes):.1f} to {100 * max(sizes):.1f} % of the envelope)"
+    log.info("shape misfit measured from %d controls in %d brightness band%s%s: applied to "
+             "the population test's simulated one-population spectra", library.n_controls,
+             len(library.bands), "s" if len(library.bands) != 1 else "",
+             f" ({100 * min(sizes):.1f} to {100 * max(sizes):.1f} % of the envelope)"
              if sizes else "")
     for line in (c.text for c in checks if c.text):
         log.info("noise: %s", line)

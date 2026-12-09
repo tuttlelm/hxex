@@ -22,6 +22,7 @@ from hxex.misfit import (
     Check,
     ShapeBand,
     ShapeLibrary,
+    band_edges,
     controls_two_check,
     dependability,
     dependability_lines,
@@ -244,7 +245,23 @@ def test_the_dependability_record_names_each_state():
                      0.03)
     checks = library_checks(ShapeLibrary((thin, measured), 48))
     assert [c.state for c in checks] == [THIN, MEASURED, "per_bin"]
-    assert "fewer than 20 controls" in checks[0].text and "bin-to-bin" in checks[2].text
+    assert "20 needed to measure" in checks[0].text and "bin-to-bin" in checks[2].text
+    assert ("; controls with a tallest bin below 10,000: 8 found, 20 needed to measure the "
+            "shape;" in checks[0].text)
+    # one band holding every control of the run: named as the run's, the count first
+    alone = library_checks(ShapeLibrary((dataclasses.replace(thin, high=np.inf, n=14),), 14))
+    assert alone[0].text.startswith("shape misfit: 14 controls found, 20 needed to measure its "
+                                    "shape;")
+    # a band short of replicated ions: counted as ions, not controls
+    few = dataclasses.replace(measured, n_replicated=3, shared=float("nan"))
+    checks = library_checks(ShapeLibrary((dataclasses.replace(measured, high=1e5),
+                                          dataclasses.replace(few, low=1e5)), 80))
+    assert ("controls with a tallest bin of 100,000 or more: 3 ions with replicates found, 5 needed"
+            in checks[1].text)
+    # hxex info's short names: a band holds its lower edge, not its upper one
+    assert [band_edges(b) for b in (thin, measured, dataclasses.replace(measured, high=1e5),
+                                    dataclasses.replace(thin, high=np.inf))] == [
+        "< 10,000", ">= 10,000", "10,000 to < 100,000", "all controls"]
     smooth = ShapeLibrary((dataclasses.replace(measured, lag1_real=0.15),), 40)
     checks = library_checks(smooth)
     assert [c.state for c in checks] == [MEASURED, MEASURED, "smooth"]
