@@ -920,13 +920,14 @@ def residue_rates_figure(
     """The rates of every single-residue ladder step (:func:`hxex.analysis.ladder_rates`) by
     residue: on top the rate (log axis, with its standard error), below the fitted amplitude
     (the deuterium that exchanges over the time range, with its standard error). Ion types are
-    told apart by marker, conditions by colour; a fragment charge other than 1 is named in the
-    legend. Every precursor charge of the parent is drawn unless ``parent_charge`` chooses one;
-    with several, each condition and precursor charge has a colour of its own (``Z3`` in the
-    legend), so that runs of one sample on different precursors (two activations, say) are
-    compared in one figure. Unresolved fits (the decay not shown by the time range) are drawn as
-    open markers along the bottom of the rate panel and have no amplitude; the rate axis spans
-    the rates whose standard error is below the rate (others may reach beyond it). When the
+    told apart by marker, conditions by colour; every legend entry names its fragment charge
+    (``z1``, ``z2``), and the legend is one column down the right side. Every precursor charge
+    of the parent is drawn unless ``parent_charge`` chooses one; with several, each condition
+    and precursor charge has a colour of its own (``Z3`` in the legend), so that runs of one
+    sample on different precursors (two activations, say) are compared in one figure.
+    Unresolved fits (the decay not shown by the time range) are drawn as open markers along the
+    bottom of the rate panel and have no amplitude; the rate axis spans the rates whose
+    standard error is below the rate (others may reach beyond it). When the
     rates carry intrinsic rates (``kint``, :func:`hxex.analysis.ladder_rates` with exchange
     conditions), each residue's is drawn as a black bar on the rate panel and a third panel
     shows the protection factors (``kint / rate``, log axis, with the +-1 se range of its log10;
@@ -965,7 +966,7 @@ def residue_rates_figure(
         colour = _SOURCE_COLOURS[sources.index((run_, cond, pz)) % len(_SOURCE_COLOURS)]
         marker = _ION_MARKERS.get(ion[0], "o")
         name = (names[(run_, cond)] + (f" Z{pz}" if len(charges) > 1 else "")
-                + f" {ion}" + (f" z{z}" if z != 1 else ""))
+                + f" {ion} z{z}")
         ok = rates.resolved[rows]
         top.errorbar(x[ok], rates.rate[rows][ok], yerr=rates.rate_se[rows][ok], fmt=marker,
                      color=colour, ms=5, capsize=2, lw=0.8, label=name)
@@ -1015,8 +1016,15 @@ def residue_rates_figure(
                   "single-residue rates"
                   + ("  (open: not resolved)" if not rates.resolved[pick].all() else ""),
                   fontsize=9)
-    if top.get_legend_handles_labels()[0]:
-        top.legend(fontsize=7, loc="best", ncol=max(1, len(series) // 4))
+    handles, names_ = top.get_legend_handles_labels()
+    if handles:
+        # one column down the right side, beside every panel (owner, 2026-12-08); the page
+        # widens by the legend's width (about 0.05 in a character at 7 pt) so the panels
+        # keep theirs
+        fig.set_figwidth(panel[0] + 0.6 + 0.05 * max(len(n) for n in names_))
+        # top aligned with the top of the rate panel (owner, 2026-12-08)
+        top.legend(handles, names_, loc="upper left", bbox_to_anchor=(1.01, 1.0),
+                   borderaxespad=0.0, fontsize=7, ncol=1)
     return fig
 
 

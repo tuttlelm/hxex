@@ -855,7 +855,7 @@ def test_write_analysis_of_a_fragment_run(tmp_path):
     fig = residue_rates_figure(rates, labels={"gentle": "G"})
     top, bottom = fig.axes
     assert [t.get_text() for t in top.get_legend().get_texts()] == [
-        "G c", "G z", "harsh c", "harsh z"]
+        "G c z1", "G z z1", "harsh c z1", "harsh z z1"]
     assert bottom.get_xticklabels()[1].get_text() == "S12"
     with pytest.raises(ValueError, match="no c and y"):
         closure_figure(u, "c", "y")
@@ -1030,13 +1030,13 @@ def test_fragment_outputs_of_several_runs(tmp_path):
     assert np.array_equal(rates.n[rates.where(run="etd")], single.n)  # not pooled
     fig = residue_rates_figure(rates)
     assert [t.get_text() for t in fig.axes[0].get_legend().get_texts()] == [
-        "etd:gentle c", "etd:gentle z", "ethcd:gentle c", "ethcd:gentle z"]
+        "etd:gentle c z1", "etd:gentle z z1", "ethcd:gentle c z1", "ethcd:gentle z z1"]
 
     # a run's own labels under its name; a plain label is prefixed by the run where needed
     named = FragmentAnalysis(labels={"gentle": "G", "etd": {"gentle": "ETD G"}})
     fig = residue_rates_figure(rates, labels=named.labels)
     assert [t.get_text() for t in fig.axes[0].get_legend().get_texts()] == [
-        "ETD G c", "ETD G z", "ethcd:G c", "ethcd:G z"]
+        "ETD G c z1", "ETD G z z1", "ethcd:G c z1", "ethcd:G z z1"]
     with pytest.raises(ValueError, match="'uvpd' is not a run"):
         AnalysisConfig(runs={"etd": "a"}, fragments=FragmentAnalysis(
             labels={"uvpd": {"gentle": "U"}}))
@@ -1073,7 +1073,7 @@ def test_fragment_outputs_of_several_runs(tmp_path):
     assert not any(n.startswith("residue_rates_S_11-18_z") for n in names)
     fig = residue_rates_figure(ladder_rates(fragment_uptake(both), min_time=10.0))
     assert [t.get_text() for t in fig.axes[0].get_legend().get_texts()] == [
-        "etd:gentle Z3 c", "etd:gentle Z3 z", "ethcd:gentle Z2 c", "ethcd:gentle Z2 z"]
+        "etd:gentle Z3 c z1", "etd:gentle Z3 z z1", "ethcd:gentle Z2 c z1", "ethcd:gentle Z2 z z1"]
     assert "(Z2/3)" in fig.axes[0].get_title()
 
     # runs that count amides differently cannot be compared
