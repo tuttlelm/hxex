@@ -271,6 +271,9 @@ class MainWindow(QMainWindow):
         self.run_page = RunWorkspace()
         self.run_page.project_values = lambda: self.project_state.values
         self.run_page.results_changed.connect(self._results_changed)
+        self.run_page.fits_written.connect(self._fits_written)
+        # the results shown: a running run's fits, written before its "test" or "bootstrap"
+        self._fits_from_run = ""
         self.run_page.show_setting.connect(self.show_setting)
         self.project_page.file_changed.connect(self.run_page.show_device)
         self.project_page.file_changed.connect(self._project_file_changed)
@@ -398,18 +401,25 @@ class MainWindow(QMainWindow):
         bar say that the results shown are updated when the run ends (audit of 2026-11-15, A open
         question 1: no blocking; the window reloads them then, with the bundle's stamp
         checked before any figure reads it)."""
-        from .results_workspace import RUN_NOTICE
+        from .results_workspace import FITS_NOTICE, RUN_NOTICE, TEST_NOTICE
         from .run_workspace import CHANGES_RESULTS
 
         replacing = (self.run_page.running_command in CHANGES_RESULTS
                      and self.project is not None
                      and self.run_page.ran_on == self.project
                      and self.results_page.results is not None)
-        self.results_page.set_notice(RUN_NOTICE if replacing else "")
+        fits = self._fits_from_run if replacing and self.project_results else ""
+        self.results_page.set_notice({"test": TEST_NOTICE, "bootstrap": FITS_NOTICE}.get(
+            fits, RUN_NOTICE if replacing else ""))
+        self.replacing.setText(
+            "the run's fits are shown; its population test is still running" if fits == "test"
+            else "the run's fits are shown; its bootstrap is still running" if fits
+            else "the results shown are updated when the run finishes")
         self.replacing.setVisible(replacing)
 
     def _run_ended(self, how: str) -> None:
         """Outside the Run tab, its title says how the command ended until it is opened."""
+        self._fits_from_run = ""  # the results are loaded again (a run done) or stay
         self._run_notice()
         if self.tabs.currentIndex() == WORKSPACES.index("run"):
             self._run_tab()
@@ -868,12 +878,13 @@ class MainWindow(QMainWindow):
                   self._figure_and_review_settings(("analysis",)) if project is not None
                   else None)
         state = self.project_state if project is not None else ProjectState()
+        fits = project is not None and self._fits_from_run  # a run's fits: it says so itself
 
         def load():
             stamp = table_stamp(project)  # before reading: a change while it reads shows later
             # a review K the screen skipped is kept, the spectrum shown at the fit's K (the
             # review panel says so; the commands refuse it: audit of 2026-11-15, D-9)
-            results = load_results(path, unfitted="keep")
+            results = load_results(path, unfitted="keep", warn_pending=not fits)
             analysis = state.analysis  # the state as the load started (immutable)
             left = left_out_or_none(results, analysis)
             sets_or_none(results, analysis)  # the sets' K, held for the tree (cached)
@@ -927,6 +938,7 @@ class MainWindow(QMainWindow):
                 analysis = self.project_state.analysis  # the tree's 'left out' column
                 left = left_out_or_none(results, analysis)
         self.results_page.show_results(results, path, left, analysis)
+        self._run_notice()  # a run's fits: the notice says so
         self.analysis_page.results_changed()
         self._show_coverage()
         self.statusBar().showMessage(f"opened {path}", 5000)
@@ -1114,6 +1126,25 @@ class MainWindow(QMainWindow):
         self._pending_selection = {**self.results_page.selection(),
                                    **self.results_page.view_settings()}
         self.open_results(self.project)
+
+    def _fits_written(self, before: str = "bootstrap") -> None:
+        """A run of the project shown wrote its fits, with the controls and the quality flags,
+        before its population test (``before`` ``"test"``) or its bootstrap (owner,
+        2026-12-08): they are shown while that goes on, the place in the tree kept, unless
+        other results (opened on their own) are shown. The window loads the next ones when
+        they are written, and the complete results when the run finishes."""
+        if self.project is None or self.run_page.ran_on != self.project:
+            return
+        if self.results_page.results is not None and not self.project_results:
+            return
+        log.info("the run's fits are written: they are shown while its %s goes on",
+                 "population test" if before == "test" else "bootstrap")
+        self._fits_from_run = before
+        self.results_page.review.commit_note()  # a note being typed is kept
+        self._pending_selection = {**self.results_page.selection(),
+                                   **self.results_page.view_settings()}
+        self.open_results(self.project)
+        self._run_notice()
 
     def _results_changed(self) -> None:
         """A run or report from the Run workspace finished: show the new results (the

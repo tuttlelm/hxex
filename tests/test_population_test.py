@@ -256,8 +256,11 @@ def test_the_run_takes_each_spectrum_k_from_the_test_and_stores_it(tmp_path):
     # the fits and the test's null are stages of their own, one after the other (one stage,
     # the fits were its first few percent: 0 % for minutes)
     at = stages.names.index("fit")
-    assert stages.names[at + 1] == "population test (self)"
-    assert stages.spans[at][1] == stages.spans[at + 1][0]
+    tested = stages.names.index("population test (self)")
+    assert stages.spans[at][1] == stages.spans[tested][0]
+    # one chunk, with a bundle: the fits are written before the test (owner, 2026-12-08)
+    assert stages.names[at + 1:tested] == ["controls and quality before the test",
+                                           "write fits before the test"]
     test = res.population_test
     assert test is not None and len(test) == len(res.fit)
     np.testing.assert_array_equal(res.fit.selected_K, test.selected_K)
@@ -287,6 +290,64 @@ def test_the_run_takes_each_spectrum_k_from_the_test_and_stores_it(tmp_path):
     np.testing.assert_array_equal(again.population_test.selected_K, test.selected_K)
     with open_bundle(tmp_path / "b") as b:
         assert b.population_test() is not None
+
+
+def test_a_run_stopped_during_the_test_leaves_its_fits_and_the_next_finishes_it(tmp_path):
+    """A run writes its fits before the population test, marked as waiting for the test and
+    the bootstrap (the window shows them meanwhile; owner, 2026-12-08); stopped during the
+    test, they stay, and the next run makes the test, as an uninterrupted run would."""
+    from hxex.hooks import Cancelled
+    from test_run import config, raw_spectra
+
+    raw = raw_spectra(n_series=2)
+    cfg = config(population_test=PopulationTestConfig(simulations=4))
+
+    class StopAtTheTest:
+        stop = False
+
+        def start_stage(self, name, start, end):
+            self.stop = self.stop or name.startswith("population test")
+
+        def __call__(self, done, total):
+            pass
+
+    hook = StopAtTheTest()
+    with pytest.raises(Cancelled):
+        run(raw, cfg, out=tmp_path / "b", progress=hook, cancel=lambda: hook.stop)
+    with open_bundle(tmp_path / "b") as b:
+        assert b.pending == ["population_test", "bootstrap"]
+        assert b.population_test() is None and len(b.fit()) > 0
+        stages = b.manifest["stages"]  # stopped partway: the next run does them
+        assert stages["population_test"]["state"] == stages["bootstrap"]["state"] == "pending"
+    finished = run(raw, cfg, out=tmp_path / "b", overwrite=True)  # as hxex run updates
+    whole = run(raw, cfg, out=tmp_path / "whole")
+    np.testing.assert_array_equal(finished.population_test.selected_K,
+                                  whole.population_test.selected_K)
+    with open_bundle(tmp_path / "b") as b:
+        assert b.pending == [] and b.population_test() is not None
+
+
+def test_the_controls_lines_are_said_once_with_the_fits_written_before_the_test(
+        tmp_path, monkeypatch, caplog):
+    """The controls and the flags are worked out twice in a run that writes its fits before
+    the population test; their log lines come once, from the pass after the test."""
+    import logging
+
+    from hxex import pipeline
+    from test_run import config, raw_spectra
+
+    said = pipeline.fit_controls
+
+    def fit_controls(*args, **kwargs):
+        logging.getLogger("hxex.controls").warning("controls worked out")
+        return said(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "fit_controls", fit_controls)
+    cfg = config(population_test=PopulationTestConfig(simulations=4))
+    with caplog.at_level("WARNING", logger="hxex"):
+        run(raw_spectra(n_series=2), cfg, out=tmp_path / "b")
+    assert [r.getMessage() for r in caplog.records].count("controls worked out") == 1
+    assert not logging.getLogger("hxex.controls").disabled
 
 
 def test_the_project_file_turns_the_test_on(tmp_path):

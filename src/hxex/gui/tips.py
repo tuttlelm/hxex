@@ -31,6 +31,18 @@ def error_text_colour():
     return QColor("#ff6b81" if base.lightness() < 128 else ERROR_COLOUR)
 
 
+DONE_COLOUR = "#1e7d34"  # a stage done, said in the window (the stage row during a run)
+
+
+def done_text_colour():
+    """:data:`DONE_COLOUR` as text drawn on the window's background: a lighter green on a dark
+    background."""
+    from PySide6.QtGui import QColor, QGuiApplication, QPalette
+
+    base = QGuiApplication.palette().color(QPalette.ColorRole.Base)
+    return QColor("#5fd17a" if base.lightness() < 128 else DONE_COLOUR)
+
+
 _OPEN, _CLOSE = "([{", ")]}"
 
 

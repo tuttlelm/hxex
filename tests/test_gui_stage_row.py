@@ -14,7 +14,15 @@ from PySide6.QtCore import QSettings  # noqa: E402
 
 from hxex import cli  # noqa: E402
 from hxex.gui import stage_row as stage_row_module  # noqa: E402
-from hxex.gui.stage_row import RUN, UPDATE, RowState, StageRow, work_out  # noqa: E402
+from hxex.gui.stage_row import (  # noqa: E402
+    RUN,
+    UPDATE,
+    Following,
+    RowState,
+    StageRow,
+    run_stage,
+    work_out,
+)
 from hxex.stages import DONE, NOT_DONE, OFF, OUT_OF_DATE, STAGES, Stage  # noqa: E402
 from test_cli import mzml_project  # noqa: E402
 
@@ -54,7 +62,7 @@ def test_each_mark_says_its_state_and_its_reasons(row, tmp_path):
     assert "[run.fit] k_max: 2, was 1" in fit.toolTip()
     assert "Run: keeps fits, fits missing K (k_max 2)" in fit.toolTip()
     assert "✓ read" in row.marks["read"].text()
-    assert "– population test" in row.marks["population_test"].text()
+    assert "⊘ population test" in row.marks["population_test"].text()
     assert "○ bootstrap" in row.marks["bootstrap"].text()
     assert "stopped partway" in row.marks["bootstrap"].toolTip()
     assert row.marks["tables"].isVisibleTo(row) and not row.marks["figures"].isVisibleTo(row)
@@ -169,3 +177,77 @@ def test_the_status_bar_says_when_the_results_are_out_of_date(qtbot, tmp_path):
     assert window.tabs.currentIndex() == WORKSPACES.index("run")
     assert not window.out_of_date.isVisibleTo(window)  # the row is in view
     assert window.run_page.buttons["run"].text() == UPDATE
+
+
+def _stage(name, event="stage"):
+    return {"event": event, "stage": name, "fraction": 0.0, "overall": 0.1}
+
+
+def test_the_stages_a_run_reports_belong_to_the_stages_of_the_results():
+    assert run_stage("envelope") == run_stage("pick") == "pick"
+    assert run_stage("estimating noise") == "noise"
+    assert run_stage("fit, chunk 2 of 3") == run_stage("fit") == "fit"
+    assert run_stage("population test (self), chunk 1 of 3") == "population_test"
+    assert run_stage("controls and quality") == "correction"
+    assert run_stage("bootstrap set K, at K = 1") == run_stage("bootstrap") == "bootstrap"
+    assert run_stage("write fits") is None and run_stage("write") is None
+    assert run_stage("fitting something else") is None
+
+
+def test_the_marks_follow_a_run_chunk_by_chunk():
+    f = Following()
+    f.record({"event": "progress", "stage": "read", "fraction": 0.3})
+    assert f.running == {"read"} and not f.done
+    f.record({"event": "done", "stage": "read", "fraction": 1.0})
+    assert f.done == {"read"} and not f.running
+    f.record(_stage("envelope"))
+    f.record(_stage("estimating noise"))
+    assert f.running == {"noise"} and f.done == {"read", "pick"}
+    # fitted and tested chunk by chunk: both run until the last chunk's test
+    f.record(_stage("fit, chunk 1 of 2"))
+    f.record(_stage("population test (self), chunk 1 of 2"))
+    assert f.running == {"fit", "population_test"}
+    f.record(_stage("fit, chunk 2 of 2"))
+    assert f.running == {"fit", "population_test"} and "fit" not in f.done
+    f.record(_stage("population test (self), chunk 2 of 2"))
+    assert f.running == {"population_test"} and "fit" in f.done
+    f.record(_stage("controls and quality"))
+    f.record(_stage("write fits"))
+    assert not f.running and f.done == set(STAGES) - {"bootstrap"}
+    f.record(_stage("bootstrap"))
+    f.record(_stage("bootstrap set K"))
+    assert f.running == {"bootstrap"}
+    f.record(_stage("write"))
+    assert not f.running and f.done == set(STAGES)
+
+
+def test_stages_off_are_never_marked_done():
+    f = Following(off=frozenset({"population_test", "bootstrap"}))
+    f.record(_stage("fit, chunk 1 of 2"))  # no test: the fit alone runs
+    assert f.running == {"fit"}
+    f.record(_stage("controls and quality"))
+    assert "population_test" not in f.done
+    f.record(_stage("write"))
+    assert f.done == set(STAGES) - {"population_test", "bootstrap"}
+
+
+def test_the_row_shows_the_run_as_it_goes(row):
+    stages = [Stage(s, NOT_DONE, ["no results yet"]) for s in STAGES]
+    stages[6] = Stage("bootstrap", OFF)
+    row.state = _state(row.project, stages=stages, has_results=False, up_to_date=False)
+    row.follow(_stage("fit"))  # not paused: no command of the project runs
+    assert row.following is None
+    row.pause(True)
+    assert "A command is running" in row.plan.text()
+    row.follow(_stage("estimating noise"))
+    assert "✓ pick" in row.marks["pick"].text()
+    assert "<b>▶ noise</b>" in row.marks["noise"].text()
+    assert "○ fit" in row.marks["fit"].text()  # not reached yet: as it stood, greyed
+    assert "not reached by the run yet" in row.marks["fit"].toolTip()
+    assert "⊘ bootstrap" in row.marks["bootstrap"].text()
+    assert row.plan.text() == "A command is running."  # the marks say where it is
+    row.follow(_stage("write"))
+    assert "✓ bootstrap" not in row.marks["bootstrap"].text()
+    assert all(f"✓ {s.replace('_', ' ')}" in row.marks[s].text() for s in STAGES[:5])
+    row.pause(False)  # ended: the row is worked out again, the run's marks gone
+    assert row.following is None

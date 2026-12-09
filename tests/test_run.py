@@ -193,8 +193,8 @@ def test_the_stages_are_named_in_order_and_cover_the_units(tmp_path):
     rec = Recorder()
     run(raw_spectra(n_series=2), config(max_chunk=1), out=tmp_path / "b", progress=rec)
     stages = [c for c in rec.calls if c[0] == "stage"]
-    assert [c[1] for c in stages] == ["pick", "fit", "controls and quality", "write fits",
-                                      "bootstrap", "write"]
+    assert [c[1] for c in stages] == ["pick", "estimating noise", "fit", "controls and quality",
+                                      "write fits", "bootstrap", "write"]
     ends = [(c[2], c[3]) for c in stages]
     assert ends[0][0] == 0 and all(a <= b for a, b in ends)
     assert all(e[1] <= f[0] + 1e-9 for e, f in zip(ends, ends[1:], strict=False))

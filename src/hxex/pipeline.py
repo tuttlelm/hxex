@@ -20,19 +20,26 @@ share of the 1000 units (about 5, 30 and 65 with a bootstrap; 5 and 95 without; 
 the controls, the quality flags, writing and figures), divided between chunks by their number of
 measurements. It is an estimate of the time, not a count of work.
 A hook with a ``start_stage`` method, such as :class:`~hxex.hooks.ProgressLog`, is also told the
-stages and their units (see :func:`~hxex.hooks.start_stage`): ``pick``, ``fit``, ``bootstrap``,
-``controls and quality``, ``write fits``, ``write`` and ``figures``. ``cancel`` is polled
+stages and their units (see :func:`~hxex.hooks.start_stage`): ``envelope``, ``pick``,
+``estimating noise``, ``fit``, ``controls and quality before the test``, ``write fits before
+the test``, ``population test (self)``, ``controls and quality``, ``write fits``,
+``bootstrap``, ``write`` and ``figures``. ``cancel`` is polled
 throughout and raises :class:`~hxex.hooks.Cancelled`.
 
 With a bundle (``out``) and a bootstrap, the bundle is first written as soon as the fits, the
 controls and the quality flags are done, marked as waiting for its bootstrap
 (:attr:`~hxex.io.Bundle.pending`), and written again, complete, at the end. A run stopped or
 failed during the bootstrap leaves that bundle, and :func:`resume_bootstrap` adds the bootstrap
-without fitting again. Stopped before, nothing is written.
+without fitting again. With the population test and one chunk, the bundle is also written
+before the test, with the fits (K by the criterion), the controls and the quality flags, marked
+as waiting for the test (and the bootstrap); a run stopped during the test leaves that bundle,
+and the next run makes the test. Stopped before, nothing is written. The window shows each of
+these as it is written (owner, 2026-12-08).
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import logging
@@ -842,13 +849,29 @@ def _d2o_fraction(config: RunConfig) -> float:
             else DEFAULT_D2O_FRACTION)
 
 
+@contextlib.contextmanager
+def _said_later(names=("hxex.controls", "hxex.deamidation", "hxex.quality", "hxex.pipeline")):
+    """The loggers ``names`` quiet for a pass whose lines the run says again later (the
+    controls and flags of the fits written before the population test: the run's own pass
+    after the test says them once)."""
+    loggers = [logging.getLogger(name) for name in names]
+    before = [logger.disabled for logger in loggers]
+    for logger in loggers:
+        logger.disabled = True
+    try:
+        yield
+    finally:
+        for logger, was in zip(loggers, before, strict=True):
+            logger.disabled = was
+
+
 def _fit_part(
     data: Measurements, config: RunConfig, plan: _Plan, progress, cancel, mz_offset_ppm,
     rates=None, n_sites=None, rt=None, poor_envelope=None, groups=None, charges=None,
     fragments=(), envelope_offset=(None, None), noise_curve=_MEASURE, screened=None,
     claim=None, chosen=None, residues=None, deamidation=None, rt_found=None, drift_unclear=None,
     measurement=None,
-    elution_cut=None, precursor=None, reused=None, injection=None, purity=None,
+    elution_cut=None, precursor=None, reused=None, injection=None, purity=None, early=None,
 ) -> tuple[list[FitResult], FitResult, ControlTable | None, QualityFlags | None,
            PopulationTest | None]:
     """Fit every chunk (and test it, with the population test: each measurement's K is then
@@ -884,6 +907,51 @@ def _fit_part(
             noise_curve = controls_noise(data.bins, data.observed, data.shapes, data.role,
                                          data.charges(), data.data_id,
                                          measurement=measurement)
+    def tail(fits, tests):
+        """The merged fit (and test), the controls and the quality flags of ``fits``."""
+        nonlocal n_sites
+        if reused is not None:
+            fit = FitResult.merge([*fits, reused.fit], [*plan.chunks, reused.rows])
+            test = (None if reused.test is None or len(tests) != len(plan.subs)
+                    else PopulationTest.merge([*tests, reused.test],
+                                              [*plan.chunks, reused.rows]))
+        else:
+            fit = fits[0] if len(fits) == 1 else FitResult.merge(fits, plan.chunks)
+            test = None
+            if tests:
+                test = tests[0] if len(tests) == 1 else PopulationTest.merge(tests, plan.chunks)
+        check_cancel(cancel)
+        controls = None
+        if config.controls is not None:
+            if n_sites is None:
+                n_sites = np.rint(np.asarray(data.n_max, dtype=float) / config.n_max_factor)
+            controls = fit_controls(fit, n_sites, config.controls, rates=rates, rt=rt,
+                                    groups=groups, charges=charges, uncorrected=fragments,
+                                    screened=screened, residues=residues,
+                                    deamidation=deamidation, measurement=measurement)
+            if screened is not None and screened.any():
+                log.info("controls: %d control spectra left out by the spectrum quality screens "
+                         "(the loose level of [analysis.filters] spectrum_quality_filtering)",
+                         int(screened.sum()))
+        quality = None
+        if config.quality is not None:
+            from .quality import ion_overlaps, precursor_offsets
+
+            offsets = None if precursor is None else precursor_offsets(fit, *precursor[:2])
+            overlaps = None if precursor is None else ion_overlaps(
+                data, fit, precursor[0], precursor[1], precursor[2], config.picker)
+            quality = assess_quality(data, fit, config.quality, mz_offset_ppm=mz_offset_ppm,
+                                     poor_envelope_series=poor_envelope,
+                                     envelope_offset_ppm=envelope_offset[0],
+                                     envelope_offset_limit_ppm=envelope_offset[1],
+                                     rt_found_series=rt_found,
+                                     drift_unclear_series=drift_unclear,
+                                     elution_cut_spectra=elution_cut,
+                                     precursor_offset=offsets, ion_overlap=overlaps,
+                                     controls=controls, injection=injection,
+                                     skip_series=fragments, purity=purity, claim=claim)
+        return fit, controls, quality, test
+
     fits: list[FitResult] = []
     tests: list[PopulationTest] = []
     testing = config.population_test is not None
@@ -907,6 +975,13 @@ def _fit_part(
                           cancel=cancel,
                           test_screen=testing, noise_curve=noise_curve, required_k=required,
                           cut_k_max=_cut_k_max(config))
+        if testing and early is not None and n == 1:
+            # the fits written before the test (owner, 2026-12-08): the window shows the
+            # spectra while the test runs, K chosen by the criterion until it is done
+            start_stage(progress, "controls and quality before the test", mid, mid)
+            with _said_later():
+                early(*tail([part], [])[:3], mid)
+            check_cancel(cancel)
         if testing:
             start_stage(progress, f"population test (self){chunk}", mid, b)
             test = population_test(sub, part, config.population_test,
@@ -915,47 +990,9 @@ def _fit_part(
             part = dataclasses.replace(part, selected_K=test.selected_K.copy())
             tests.append(test)
         fits.append(part)
-    if reused is not None:
-        fit = FitResult.merge([*fits, reused.fit], [*plan.chunks, reused.rows])
-        test = (None if reused.test is None
-                else PopulationTest.merge([*tests, reused.test], [*plan.chunks, reused.rows]))
-    else:
-        fit = fits[0] if len(fits) == 1 else FitResult.merge(fits, plan.chunks)
-        test = None
-        if tests:
-            test = tests[0] if len(tests) == 1 else PopulationTest.merge(tests, plan.chunks)
-    check_cancel(cancel)
     at = lo + (hi - lo) * share
     start_stage(progress, "controls and quality", at, at)
-    controls = None
-    if config.controls is not None:
-        if n_sites is None:
-            n_sites = np.rint(np.asarray(data.n_max, dtype=float) / config.n_max_factor)
-        controls = fit_controls(fit, n_sites, config.controls, rates=rates, rt=rt,
-                                groups=groups, charges=charges, uncorrected=fragments,
-                                screened=screened, residues=residues,
-                                deamidation=deamidation, measurement=measurement)
-        if screened is not None and screened.any():
-            log.info("controls: %d control spectra left out by the spectrum quality screens "
-                     "(the loose level of [analysis.filters] spectrum_quality_filtering)",
-                     int(screened.sum()))
-    quality = None
-    if config.quality is not None:
-        from .quality import ion_overlaps, precursor_offsets
-
-        offsets = None if precursor is None else precursor_offsets(fit, *precursor[:2])
-        overlaps = None if precursor is None else ion_overlaps(
-            data, fit, precursor[0], precursor[1], precursor[2], config.picker)
-        quality = assess_quality(data, fit, config.quality, mz_offset_ppm=mz_offset_ppm,
-                                 poor_envelope_series=poor_envelope,
-                                 envelope_offset_ppm=envelope_offset[0],
-                                 envelope_offset_limit_ppm=envelope_offset[1],
-                                 rt_found_series=rt_found,
-                                 drift_unclear_series=drift_unclear,
-                                 elution_cut_spectra=elution_cut,
-                                 precursor_offset=offsets, ion_overlap=overlaps,
-                                 controls=controls, injection=injection,
-                                 skip_series=fragments, purity=purity, claim=claim)
+    fit, controls, quality, test = tail(fits, tests)
     return fits, fit, controls, quality, test
 
 
@@ -1850,6 +1887,9 @@ def run(
         ReviewSettings(table=None if review_table is None else str(review_table),
                        exclude=tuple(view_exclude)),
         picked, stored=review, source=None if raw is None else raw.source)
+    # a stage of its own in the progress (no units: it is quick next to the fits), so the
+    # window's stage row can mark it (owner, 2026-12-08: other programs call it so too)
+    start_stage(progress, "estimating noise", UNITS * pick_share, UNITS * pick_share)
     noise_curve = bundle_noise(picked, measurements, config, measurement, rejected,
                                source=None if raw is None else raw.source, cancel=cancel)
     if reuse and previous is not None:  # a curve hardly moved: the replaced bundle's kept
@@ -1873,6 +1913,61 @@ def run(
     from .io.drift_gate import unclear_series
     from .io.mzml import elution_cut_spectra
     from .io.retention_search import moved_series
+
+    source = None if raw is None or raw.source is None else dict(raw.source)
+
+    def provenance_for(review):
+        """The provenance of the results written with ``review`` (None: a new bundle)."""
+        provenance = None
+        if previous is not None:
+            from .io.bundle import provenance_of
+
+            provenance = provenance_of(
+                previous, out, moved_to=moved, review=review,
+                new_configs={"run": config.to_dict(), "spectra_source": source})
+            # how many spectra kept the replaced bundle's fits (hxex.reuse)
+            provenance["fits_reused"] = 0 if reused is None else len(reused)
+            provenance["spectra"] = len(measurements)
+            if taken:  # the input was not read again: the replaced bundle's spectra were taken
+                provenance["spectra_taken"] = True
+            if reused is not None and reused.made_with:  # kept from other software, same engine
+                provenance["fits_reused_made_with"] = list(reused.made_with)
+            provenance["redone"] = list(redone)
+            provenance["fresh"] = not reuse
+            # one entry per update: the earlier ones, each as its manifest recorded it
+            before = dict(previous.get("provenance") or {})
+            provenance["history"] = [*before.pop("history", ()), *([before] if before else [])]
+        return provenance
+
+    spectra = stored if keep_spectra else None
+    written = {"overwrite": overwrite}
+
+    def result_of(fit, controls, quality, test) -> RunResult:
+        return RunResult(
+            config=config, binned=binned, kept=kept, dropped_reason=reason,
+            measurements=measurements, fit=fit, bootstrap=None, bootstrap_by_k=None,
+            controls=controls, quality=quality, envelopes=envelopes,
+            spectra_source=None if source is None else dict(source),
+            excluded=excluded, view_exclude=tuple(view_exclude),
+            project_file=None if project_file is None else dict(project_file),
+            population_test=test, peak_measure=measure, chunk_plan=plan.record,
+            controls_choice=choice.to_dict(),
+        )
+
+    def early(fit, controls, quality, at) -> None:
+        """The fits written before the population test (owner, 2026-12-08), marked as waiting
+        for it (and the bootstrap): the window shows the spectra while the test runs."""
+        if out is None:
+            return
+        first = result_of(fit, controls, quality, None)
+        carried = _review_for(review, fit, first.spectra_source)
+        start_stage(progress, "write fits before the test", at, at)
+        first.write(out, spectra=spectra, project=project, notes=notes,
+                    overwrite=written["overwrite"],
+                    pending=("population_test",
+                             *(("bootstrap",) if config.bootstrap is not None else ())),
+                    review=carried, provenance=provenance_for(carried))
+        written["overwrite"] = True
 
     record = {} if raw is None or raw.source is None else raw.source
     inputs = _control_inputs(picked, measurements, config,
@@ -1905,39 +2000,13 @@ def run(
                                              injection=injection_keys(
                                                  binned, np.flatnonzero(kept), record),
                                              purity=(None if binned.purity is None
-                                                     else binned.purity[kept]))
-    result = RunResult(
-        config=config, binned=binned, kept=kept, dropped_reason=reason,
-        measurements=measurements, fit=fit, bootstrap=None, bootstrap_by_k=None,
-        controls=controls, quality=quality, envelopes=envelopes,
-        spectra_source=None if raw is None or raw.source is None else dict(raw.source),
-        excluded=excluded, view_exclude=tuple(view_exclude),
-        project_file=None if project_file is None else dict(project_file),
-        population_test=test, peak_measure=measure, chunk_plan=plan.record,
-        controls_choice=choice.to_dict(),
-    )
-    spectra = stored if keep_spectra else None
+                                                     else binned.purity[kept]),
+                                             early=early)
+    overwrite = written["overwrite"]
+    result = result_of(fit, controls, quality, test)
     review = _review_for(review, fit, result.spectra_source)
     result = _dependability_part(result, review)
-    provenance = None
-    if previous is not None:
-        from .io.bundle import provenance_of
-
-        provenance = provenance_of(
-            previous, out, moved_to=moved, review=review,
-            new_configs={"run": config.to_dict(), "spectra_source": result.spectra_source})
-        # how many spectra kept the replaced bundle's fits (hxex.reuse)
-        provenance["fits_reused"] = 0 if reused is None else len(reused)
-        provenance["spectra"] = len(measurements)
-        if taken:  # the input was not read again: the replaced bundle's spectra were taken
-            provenance["spectra_taken"] = True
-        if reused is not None and reused.made_with:  # kept from other software, same engine
-            provenance["fits_reused_made_with"] = list(reused.made_with)
-        provenance["redone"] = list(redone)
-        provenance["fresh"] = not reuse
-        # one entry per update: the earlier ones, each as its manifest recorded it
-        before = dict(previous.get("provenance") or {})
-        provenance["history"] = [*before.pop("history", ()), *([before] if before else [])]
+    provenance = provenance_for(review)
     checkpoint = out is not None and config.bootstrap is not None
     if checkpoint:  # the fits are kept if the bootstrap is stopped or fails
         check_cancel(cancel)

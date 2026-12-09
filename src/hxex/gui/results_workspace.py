@@ -167,6 +167,10 @@ SPECTRA_PAGE_HINT = HINT + "\nClick a spectrum's panel: select that spectrum in 
 # question 1: no blocking; the window reloads them when it ends)
 RUN_NOTICE = ("A run of this project is in progress: the results shown are updated when the "
               "run finishes.")
+# the run's fits, written before its bootstrap or its population test (owner, 2026-12-08: as
+# short as the status bar's)
+FITS_NOTICE = "The run's fits are shown; its bootstrap is still running."
+TEST_NOTICE = "The run's fits are shown; its population test is still running."
 
 
 class ResultsWorkspace(QWidget):

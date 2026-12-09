@@ -22,13 +22,17 @@ from .tables import find_series, series_table
 log = logging.getLogger(__name__)
 
 
-def load_results(path: str | Path = "hxex.toml", *, unfitted: str = "raise") -> Results:
+def load_results(path: str | Path = "hxex.toml", *, unfitted: str = "raise",
+                 warn_pending: bool = True) -> Results:
     """The results of a project file (its bundle with its ``[review]`` applied, as ``hxex report
     hxex.toml`` uses them, and its ``[figures]`` settings, which :func:`show_series` draws
     with) or of a bundle folder or zip (its own review layer only). Load them again after
     changing the project file. A review choosing a K the run's screen skipped for a spectrum
     is refused (``hxex run`` fits it), or with ``unfitted="keep"`` kept and the spectrum
-    shown at the fit's K (:attr:`Results.unfitted_choices`), as the window loads results."""
+    shown at the fit's K (:attr:`Results.unfitted_choices`), as the window loads results.
+    Results still waiting for a stage (their bootstrap) are said so in a warning, unless
+    ``warn_pending`` is false (the window, loading the fits a run in progress has written
+    before its bootstrap, says it in its own words)."""
     from ..io import open_bundle
     from ..review_table import apply_view
 
@@ -42,7 +46,7 @@ def load_results(path: str | Path = "hxex.toml", *, unfitted: str = "raise") -> 
         bundle, review = project.output.bundle, project.review
         figures = project.figures or PlotConfig()
     with open_bundle(bundle) as b:
-        if b.pending:
+        if b.pending and warn_pending:
             log.warning("%s is waiting for its %s ('hxex run' adds it)", bundle,
                         ", ".join(b.pending))
         results = dataclasses.replace(apply_view(Results.from_bundle(b), review,

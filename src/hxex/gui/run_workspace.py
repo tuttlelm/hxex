@@ -80,6 +80,10 @@ class RunWorkspace(QWidget):
     """The commands of the project shown, one at a time."""
 
     results_changed = Signal()  # a run or report finished: the results are new
+    # a run wrote its fits (with the controls and the flags) before its population test or its
+    # bootstrap: the window can show them while it goes on (owner, 2026-12-08); "test" or
+    # "bootstrap", the stage still to come
+    fits_written = Signal(str)
     show_setting = Signal(str)  # the user asked to change a setting (its table's name)
     # what the command is doing, in a few words, for the rest of the window (the Run tab's
     # title and the status bar: owner, 2026-11-09); "" when nothing runs
@@ -99,6 +103,7 @@ class RunWorkspace(QWidget):
         self.log_path: Path | None = None
         self._began = 0.0
         self._ran_on: Path | None = None  # the project the command running was started for
+        self._fits_stage = ""  # a run's fits written before its bootstrap (fits_written)
         self._closing = False  # waiting for the command to end before the window goes on
         self.runner.line.connect(self._line)
         self.runner.progress.connect(self._progress)
@@ -372,6 +377,7 @@ class RunWorkspace(QWidget):
         self._clock.start()
         self._tail: list[str] = []
         self._ran_on = self.project
+        self._fits_stage = ""  # a "write fits" stage seen, until the stage after it starts
         self._open_log(typed)
         self.stage_row.pause(True)  # the results may be replaced: no check until it ends
         self.runner.start(self.args, self.project.parent)
@@ -465,6 +471,16 @@ class RunWorkspace(QWidget):
                 self._log_lost(exc)
 
     def _progress(self, record: dict) -> None:
+        if self.args and self.args[0] == "run":
+            self.stage_row.follow(record)
+            stage = str(record.get("stage") or "")
+            if stage.startswith("write fits"):
+                self._fits_stage = stage
+            elif self._fits_stage:
+                # the stage after it starts once the fits are written
+                before = "test" if self._fits_stage.endswith("the test") else "bootstrap"
+                self._fits_stage = ""
+                self.fits_written.emit(before)
         overall = record.get("overall")
         if overall is not None:
             self.bar.setRange(0, 1000)

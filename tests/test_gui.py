@@ -1030,3 +1030,63 @@ def test_a_project_file_that_reads_after_a_fix_opens_its_results(qtbot, window, 
     window.project_page._file_changed()  # as the file watcher does
     qtbot.waitUntil(lambda: window.project_results, timeout=30000)
     assert window.results_page.results is not None
+
+
+def test_a_runs_fits_are_shown_while_its_bootstrap_goes_on(qtbot, window, bundle, tmp_path,
+                                                            monkeypatch, caplog):
+    """A run writes its fits before its bootstrap; the window shows them then, saying so, and
+    without the warning a bundle waiting for its bootstrap gives elsewhere (owner, 2026-12-08)."""
+    import json
+    import shutil
+
+    from hxex.gui.results_workspace import FITS_NOTICE, RUN_NOTICE, TEST_NOTICE
+    from hxex.gui.run_workspace import RunWorkspace
+
+    copy = tmp_path / "bundle"
+    shutil.copytree(bundle, copy)
+    manifest = json.loads((copy / "manifest.json").read_text())
+    manifest["pending"] = ["bootstrap"]
+    (copy / "manifest.json").write_text(json.dumps(manifest))
+    project = tmp_path / "hxex.toml"
+    project.write_text(f'project = "gui"\n\n[analysis]\n\n[output]\nbundle = '
+                       f'"{copy.as_posix()}"\n', encoding="utf-8")
+    window.open_project(project)
+    qtbot.waitUntil(lambda: window.project_results and not window.loading, timeout=30000)
+    # a run of the project as it goes (the Run tab's command, pretended)
+    monkeypatch.setattr(RunWorkspace, "ran_on", property(lambda self: project))
+    monkeypatch.setattr(RunWorkspace, "running_command", property(lambda self: "run"))
+    window._run_notice()
+    assert window.results_page.notice.text() == RUN_NOTICE
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="hxex"):
+        window.run_page.fits_written.emit("bootstrap")
+        assert window.loading
+        qtbot.waitUntil(lambda: not window.loading, timeout=30000)
+    assert window.results_page.notice.text() == FITS_NOTICE
+    assert "bootstrap is still running" in window.replacing.text()
+    assert not [r for r in caplog.records if "waiting for its" in r.getMessage()]
+    # written before the population test: said so, K chosen by the criterion meanwhile
+    window.run_page.fits_written.emit("test")
+    qtbot.waitUntil(lambda: not window.loading, timeout=30000)
+    assert window.results_page.notice.text() == TEST_NOTICE
+    assert "population test is still running" in window.replacing.text()
+    # the run ends: the notice goes (the window then loads the complete results)
+    monkeypatch.setattr(RunWorkspace, "running_command", property(lambda self: ""))
+    window._run_ended("done")
+    assert window.results_page.notice.text() == "" and not window._fits_from_run
+
+
+def test_a_runs_fits_never_replace_results_opened_on_their_own(qtbot, window, bundle,
+                                                                tmp_path, monkeypatch):
+    from hxex.gui.run_workspace import RunWorkspace
+
+    project = tmp_path / "hxex.toml"
+    project.write_text(f'project = "gui"\n\n[analysis]\n\n[output]\nbundle = '
+                       f'"{(tmp_path / "other").as_posix()}"\n', encoding="utf-8")
+    window.open_project(project)
+    window.open_results(bundle)  # another bundle, opened on its own
+    qtbot.waitUntil(lambda: window.results_path == bundle.absolute() and not window.loading,
+                    timeout=30000)
+    monkeypatch.setattr(RunWorkspace, "ran_on", property(lambda self: project))
+    window.run_page.fits_written.emit("test")
+    assert not window.loading and window.results_path == bundle.absolute()

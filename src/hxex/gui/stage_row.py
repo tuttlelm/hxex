@@ -3,11 +3,13 @@
 40, step 4): one mark per stage of the results (read, pick, noise, fit, population test,
 correction and flags, bootstrap; :mod:`hxex.stages`) and, after a divider, one per kind of
 output made from them (tables, figures, analysis folders), each ``✓`` done, ``!`` out of date
-(bold, in the link colour), ``○`` not done, or ``–`` off, with its causes and what ``hxex run``
+(bold, in the link colour), ``○`` not done, or ``⊘`` off, with its causes and what ``hxex run``
 does for it in its tooltip; under them, the Run button and what it does now (owner,
 2026-11-21): **Run** (no results yet; greyed out when the results are up to date) or **Run
 (update)**. **Start again…** (``hxex run --fresh``) is kept apart, at the right end of the
-commands' row, behind a warning.
+commands' row, behind a warning. While a run of the project goes on, the marks follow it from
+its progress records (:class:`Following`; owner, 2026-12-08): ✓ in green for each stage it is
+past, ▶ for the stage it does now.
 
 Working the standing out takes seconds on a real project (5 to 18 s measured; nearly all of it
 the check of the bootstrap at each set's K), so it runs off the window's thread
@@ -21,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import html
 import logging
+import re
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,11 +35,12 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 from ..stages import DONE, LABELS, NOT_DONE, OFF, OUT_OF_DATE, OUTPUT_LABELS, STAGES
 from .flow_layout import FlowLayout
 from .tasks import Latest
-from .tips import tip
+from .tips import done_text_colour, tip
 
 log = logging.getLogger(__name__)
 
-SYMBOLS = {DONE: "✓", OUT_OF_DATE: "!", NOT_DONE: "○", OFF: "–"}
+SYMBOLS = {DONE: "✓", OUT_OF_DATE: "!", NOT_DONE: "○", OFF: "⊘"}
+RUNNING = "▶"  # the stage a run is doing now (the marks follow a run: :class:`Following`)
 SETTLE_MS = 500  # a request waits this long for more changes (a save reports several)
 RUN, UPDATE = "Run", "Run (update)"
 
@@ -116,6 +120,73 @@ def work_out(path: Path, slow: bool) -> RowState:
                         up_to_date=has and st.up_to_date, complete=st.complete)
 
 
+# --- the marks following a run --------------------------------------------------------------
+
+# the stage of the results each stage a run reports (hxex.pipeline.run's progress) belongs to
+_RUN_STAGES = (("read", "read"), ("envelope", "pick"), ("pick", "pick"),
+               ("estimating noise", "noise"), ("fit", "fit"),
+               ("population test", "population_test"), ("controls and quality", "correction"),
+               ("bootstrap", "bootstrap"))
+_CHUNK = re.compile(r"chunk (\d+) of (\d+)")
+
+
+def run_stage(name: str) -> str | None:
+    """The stage of the results (:data:`hxex.stages.STAGES`) that a stage a run reports in its
+    progress belongs to (``fit, chunk 2 of 3`` -> ``fit``); None for one that is none
+    (``write``, ``write fits``, ``figures``)."""
+    for start, stage in _RUN_STAGES:
+        if name == start or name.startswith(start + ","):
+            return stage
+        if start in ("population test", "bootstrap") and name.startswith(start):
+            return stage
+    return None
+
+
+@dataclass
+class Following:
+    """Where a run of the project stands, from its progress records (owner, 2026-12-08: the
+    marks follow the run): the stages ``done`` (done by the run, or kept from the results it
+    updates) and ``running`` now; ``off``: the stages the project does not ask for (as the
+    last check found them), never marked done."""
+
+    off: frozenset = frozenset()
+    done: set = field(default_factory=set)
+    running: set = field(default_factory=set)
+
+    def record(self, record: dict) -> None:
+        """Take one progress record (:class:`hxex.hooks.ProgressLog`'s ``report``)."""
+        name = str(record.get("stage") or "")
+        if name == "read":  # the read is an operation of its own: it ends with "done"
+            self.running = set() if record.get("event") == "done" else {"read"}
+            if record.get("event") == "done":
+                self.done.add("read")
+            return
+        if name == "write fits":  # the fits, the test and the flags written before the bootstrap
+            self.running = set()
+            self._done_before(STAGES.index("correction") + 1)
+            return
+        if name in ("write", "figures"):
+            self.running = set()
+            self._done_before(len(STAGES))
+            return
+        stage = run_stage(name)
+        if stage is None:
+            return
+        running = {stage}
+        chunk = _CHUNK.search(name)
+        if (chunk is not None and stage in ("fit", "population_test")
+                and "population_test" not in self.off
+                and not (stage == "population_test" and chunk.group(1) == chunk.group(2))):
+            # fitted and tested chunk by chunk: both go on until the last chunk's test
+            running = {"fit", "population_test"}
+        self.running = running
+        self._done_before(min(STAGES.index(r) for r in running))
+        self.done -= running
+
+    def _done_before(self, index: int) -> None:
+        self.done |= {s for s in STAGES[:index] if s not in self.off}
+
+
 # --- the row ------------------------------------------------------------------------------------
 
 class StageRow(QWidget):
@@ -130,6 +201,7 @@ class StageRow(QWidget):
         self.project: Path | None = None
         self.state: RowState | None = None  # the standing shown (None: none yet)
         self.paused = False  # a command of the project runs: no check until it ends
+        self.following: Following | None = None  # a run of the project, as it goes
         self.checking = False
         self._latest = Latest(self)
         self._settle = QTimer(self)
@@ -140,7 +212,7 @@ class StageRow(QWidget):
         self.title = QLabel("Results")
         self.title.setToolTip(tip("where the results stand against the project file, stage by "
                                   "stage: ✓ done; ! out of date (Run does it again); ○ not done; "
-                                  "– off (not asked for); the reason is in each mark's tooltip"))
+                                  "⊘ off (not asked for); the reason is in each mark's tooltip"))
         self.marks: dict[str, QLabel] = {}
         flow = FlowLayout(spacing=4)
         for i, name in enumerate(STAGES):
@@ -209,6 +281,7 @@ class StageRow(QWidget):
         """A command of the project runs (``on``): the row says so and checks nothing until it
         ends; then it is worked out again."""
         self.paused = on
+        self.following = None
         if on:
             self._settle.stop()
             self._latest.drop()
@@ -216,6 +289,19 @@ class StageRow(QWidget):
             self._show()
         else:
             self.refresh(now=True)
+
+    def follow(self, record: dict) -> None:
+        """A progress record of a run of the project (the command paused the row): the marks
+        follow it, each stage ✓ (green) once the run is past it, ▶ the stage it does now."""
+        if not self.paused:
+            return
+        if self.following is None:
+            state = self.state
+            off = (frozenset(s.name for s in state.stages if s.state == OFF)
+                   if state is not None and not state.problem else frozenset())
+            self.following = Following(off=off)
+        self.following.record(record)
+        self._show()
 
     def _start(self, slow: bool = False) -> None:
         if self.project is None or self.paused:
@@ -293,9 +379,13 @@ class StageRow(QWidget):
         if state is not None and not problem:
             by_name = {s.name: s for s in [*state.stages, *state.outputs]}
         dim = self.checking or self.paused or state is None
+        following = self.following if self.paused and not problem else None
         for name, label in self.marks.items():
             text = LABELS.get(name) or OUTPUT_LABELS[name]
             stage = by_name.get(name)
+            if following is not None and name in LABELS and self._follow_mark(
+                    label, name, text, stage, following):
+                continue
             if name in OUTPUT_LABELS:
                 label.setVisible(stage is not None)
             if stage is None:
@@ -318,6 +408,33 @@ class StageRow(QWidget):
         self.run_button.setText(self.run_label)
         self.run_button.setToolTip(tip(self._run_tip()))
 
+    def _follow_mark(self, label: QLabel, name: str, text: str, stage,
+                     following: Following) -> bool:
+        """The mark of stage ``name`` while a run goes on (:meth:`follow`): ✓ in green when
+        the run is past it, ▶ in the highlight colour for the stage it does now; False for a
+        stage not reached yet (or off), drawn as it stood before the run, greyed."""
+        if name in following.running:
+            colour = self.palette().color(QPalette.ColorRole.Highlight).name()
+            label.setText(f'<span style="color:{colour}"><b>{RUNNING} '
+                          f'{html.escape(text)}</b></span>')
+            label.setToolTip(tip(f"{text}: the run is doing it now"))
+            return True
+        if name in following.done:
+            colour = done_text_colour().name()
+            label.setText(f'<span style="color:{colour}">{SYMBOLS[DONE]} '
+                          f'{html.escape(text)}</span>')
+            label.setToolTip(tip(f"{text}: done (by this run, or kept from the results it "
+                                 "updates)"))
+            return True
+        if stage is not None and stage.state != OFF:
+            grey = self.palette().color(QPalette.ColorRole.PlaceholderText).name()
+            label.setText(f'<span style="color:{grey}">{SYMBOLS[stage.state]} '
+                          f'{html.escape(text)}</span>')
+            label.setToolTip(tip(f"{text}: not reached by the run yet (before it: "
+                                 f"{stage.state})"))
+            return True
+        return False
+
     def _mark_tip(self, stage, state: RowState) -> str:
         lines = [f"{stage.label}: {stage.state}"]
         lines += [f"  {cause}" for cause in stage.causes]
@@ -333,6 +450,8 @@ class StageRow(QWidget):
         state = self.state
         if self.project is None:
             return ""
+        if self.paused and self.following is not None:
+            return "A command is running."  # the marks say where (owner, 2026-12-08)
         if self.paused:
             return "A command is running: the results are checked again when it ends."
         if state is None:

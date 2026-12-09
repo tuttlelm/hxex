@@ -117,9 +117,29 @@ def test_the_run_workspace_runs_hxex_and_brings_it_up_to_date(qtbot, workspace, 
     text = log.read_text()
     assert text.startswith("$ hxex check hxex.toml\nin ") and "hxex " in text.splitlines()[2]
     assert "[hxex check hxex.toml: done, after " in text and "@hxex-progress" not in text
+    records, fits, followed = [], [], []
+    off = frozenset(s.name for s in page.stage_row.state.stages if s.state == "off")
+    page.runner.progress.connect(records.append)
+    page.fits_written.connect(fits.append)
+    follow = page.stage_row.follow
+    page.stage_row.follow = lambda record: (followed.append(record), follow(record))
     with qtbot.waitSignal(page.results_changed, timeout=300000):
         page.buttons["run"].click()
     assert page.bar.value() == 1000 and (tmp_path / "out").exists()
+    # the stage row followed the run, the noise a stage of its own (owner, 2026-12-08), and
+    # the fits written before the bootstrap were said once (the window shows them)
+    from hxex.gui.stage_row import Following
+    from hxex.stages import STAGES
+
+    names = [r.get("stage") for r in records]
+    assert "estimating noise" in names and "write fits" in names
+    assert followed == records and fits == ["bootstrap"]  # no test: only before the bootstrap
+    marks = Following(off=off)
+    for record in records:
+        marks.record(record)
+    assert off == {"population_test"}
+    assert marks.done == set(STAGES) - off and not marks.running
+    del page.stage_row.follow
     assert "@hxex-progress" not in page.console.toPlainText()
     # the total run time beside the bar, kept when the command has ended (owner, 2026-11-05)
     assert page.elapsed.text().startswith("total ") and not page._clock.isActive()

@@ -84,7 +84,9 @@ log = logging.getLogger(__name__)
 SCHEMA_VERSION = 2  # 2: a component's share is "population" (was "frac"/"fraction")
 KIND = "hxex-results-bundle"
 MANIFEST = "manifest.json"
-PENDING_STAGES = ("bootstrap",)  # stages a bundle can be written without, to add later
+# stages a bundle can be written without, to add later (a run writes its fits before its
+# population test and before its bootstrap: the window shows them meanwhile)
+PENDING_STAGES = ("population_test", "bootstrap")
 ROW_GROUP = 1000  # rows per Parquet row group (lazy loading reads whole groups)
 STATUSES = ("accepted", "rejected")
 

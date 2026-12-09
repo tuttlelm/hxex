@@ -902,7 +902,7 @@ analysis folders):
 - **!** (bold, coloured) out of date: a setting, a data file, a review decision, or *hxex*
   itself changed since, so the next **Run** does it again;
 - **○** not done: no results yet, or a run stopped part way through it;
-- **–** off: the project does not ask for it (no population test, say).
+- **⊘** off: the project does not ask for it (no population test, say).
 
 Hold the mouse over a mark to see why it is out of date ("[run.controls] fulldeut_at: 27 h,
 was FD") and what **Run** will do for it. A stage after one that is out of date is out of date
@@ -913,6 +913,12 @@ file changed outside the window, say); on a large project that takes a few secon
 marks are greyed meanwhile. While the results are out of date, the status bar at the bottom of
 the window says so from every tab (**results out of date (3 stages): Run tab**; click it to
 open the Run tab). When the project file does not load, the row says why instead.
+
+While **Run** runs, the marks follow it: a green **✓** for each stage it has done (or kept from
+the results it updates), **▶** in the highlight colour for the stage it is doing now, and the
+stages it has not reached yet greyed, as they stood before. A large run fits and tests its
+spectra in chunks, so **fit** and **population test** both show **▶** until the last chunk is
+tested. When the run ends, the row is worked out again as usual.
 
 The **Run** button follows the row:
 
@@ -968,7 +974,17 @@ the files you added are kept.
 - After **Run** or **Report**, the Results part shows the new results. While a **Run** of the
   project whose results are shown is running, the Results part
   and the status bar say that the results shown are updated when the run finishes; you can keep
-  looking at them meanwhile.
+  looking at them meanwhile. A run also writes its results part way, and the Results part
+  shows them as they come, keeping your place and saying what is still running:
+  - with the population test, once the spectra are fitted, before the test: the spectra, the
+    fits at each number of populations, and the flags, the number of populations chosen by
+    ΔBIC until the test is done (a large run, fitted and tested in chunks, skips this);
+  - with a bootstrap, once the population test is done, before the bootstrap: what a quick run
+    gives, the spectra, the fits, and the number of populations chosen, without the bootstrap's
+    error bars.
+
+  The complete results replace them when the run finishes. Results you opened on their own
+  (**File > Open results…**) are not replaced.
 - While a command runs, the other parts of the window show it too: the tab reads **Running**
   in the highlight colour, and the right end of the status bar, at the bottom of
   the window, shows the command, its step, and its run time (click it to open **Run**). When

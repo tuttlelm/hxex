@@ -109,11 +109,13 @@ def record(manifest: Mapping, codes: Mapping[str, str | None] | None = None) -> 
         "pick": entry(known.get("pick")),
         "noise": entry(engine, manifest.get("noise_curve") is not None),
         "fit": entry(engine),
-        "population_test": entry(engine, configs.get("population_test") is not None,
+        # a stage the bundle waits for has no settings in it yet: pending, not off
+        "population_test": entry(engine, configs.get("population_test") is not None
+                                 or "population_test" in pending,
                                  "population_test" in pending),
         "correction": entry(known.get("correction"), configs.get("controls") is not None
                             or configs.get("quality") is not None),
-        "bootstrap": entry(engine, configs.get("bootstrap") is not None,
+        "bootstrap": entry(engine, configs.get("bootstrap") is not None or "bootstrap" in pending,
                            "bootstrap" in pending),
     }
 

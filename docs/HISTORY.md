@@ -12693,3 +12693,40 @@ CSVs or mzML if wanted.
     sample" (a one-sample project's coverage did not find its file; written by another
     session). Tests ``test_fragments_follow_their_parents_k2_average``,
     ``test_one_fasta_for_every_sample_names_the_samples``.
+
+468. **The Run tab's marks follow a run, and a run's fits are shown before its population
+    test and before its bootstrap (2026-12-08; owner).** While a command ran, the stage row was greyed out until it ended. The
+    run already reports the stages it starts (``--progress-format json``); the row now follows
+    them (``hxex.gui.stage_row.Following``, ``run_stage``): a green ✓ for each stage the run
+    is past (done, or kept from the results it updates), ▶ in the highlight colour for the
+    stage it does now, the stages not reached yet greyed as they stood; fitted and tested in
+    chunks, fit and population test both run until the last chunk's test; stages off never
+    turn done. The noise estimate is reported as a stage of its own, ``estimating noise``
+    (owner's wording: the term other programs use), so the noise mark follows it too. The run
+    already wrote its fits, with the population test and the quality flags, before its
+    bootstrap (a checkpoint for a stopped bootstrap, item 44); the Run workspace now says when
+    that write is done (signal ``fits_written``, on the stage after ``write fits``) and the
+    window loads those results, the place in the tree kept, with a notice that the bootstrap is
+    still running (``FITS_NOTICE``) and without ``load_results``' warning about a bundle waiting
+    for its bootstrap (``warn_pending=False``). The owner's case: a run whose population test
+    took about half an hour before a long bootstrap, during which the spectra and fits (what a
+    quick run gives) could be reviewed. Results opened on their own are not replaced. The
+    spectra still came only after the test (half an hour there), so a run with the test and
+    one chunk now also writes its fits before the test (owner): the controls and the flags of
+    the fits as they are (K by the criterion; ``controls and quality before the test``, then
+    ``write fits before the test``), marked as waiting for the population test and the
+    bootstrap (``PENDING_STAGES`` gains ``population_test``); the window shows them with its
+    own notice (``TEST_NOTICE``). It costs the controls and flags once more and a write: 48 s
+    and 4 s on the owner's 35-minute run. Fitted and tested in chunks (alternating), a run has
+    no point with every fit done before the test, so it skips this (fitting every chunk first
+    would change the run's memory use: not measured). Stopped during the test, a run leaves
+    those fits, and the next run makes the test as an uninterrupted one would (test). The
+    manifest's ``stages`` block now records a stage the bundle waits for as pending, not off
+    (the bootstrap's before-the-bootstrap write was recorded off since item 430). Not built:
+    showing the read and picked spectra before the fits (it would need a Results mode without
+    fits). The mark for a stage that is off is now
+    ⊘ instead of –, which read as one more of the ─ joining the marks (owner); the line beside
+    Run says only "A command is running." while the marks follow a run. Tests in ``tests/test_gui_stage_row.py``,
+    ``tests/test_gui_run.py`` (a real run: its stages, the marks at its end, ``fits_written``
+    once), ``tests/test_gui.py``, ``tests/test_population_test.py``.
+
