@@ -12644,3 +12644,52 @@ CSVs or mzML if wanted.
     peptide's isolation m/z", `precursor_mz_tol`, what `hxex check` shows); tests
     `test_a_rows_precursor_mz_takes_only_the_scans_isolated_at_it`,
     `test_a_precursor_mz_column_ties_fragments_to_the_isolation_mz`.
+
+467. **Fragments follow their parent's K = 2 average** (owner, 2026-12-08: "follow the
+    parent's decision. assess whether the 2D separation should be the deciding level as for the
+    lever rule"). A fragment's K = 1 mean at a vial with two populations far apart is not the
+    population average: the one-population fit sits on the larger population (private record of
+    the targeted dataset, PLAN Next steps 44 stage B: 87 % of fragments at two more than 0.5 D
+    from their K = 2 weighted mean when the populations were over 4 D apart; the same on the
+    current noise model, 93 %, with the K = 1 mean nearer the larger-share population in 94 %).
+    Now ``fragment_uptake`` (``averages``: ``set_average_ks`` of the peptides' species table)
+    gives every fragment and precursor ion of a parent whose set average comes from K = 2 (two
+    populations at least 2 D apart, item 210) its own K = 2 population-weighted mean with the
+    bootstrap's error of that mean (item 211; column ``average_K``), and ``parent_uptake`` the
+    parent's MS1 spectrum likewise, so the closure compares like with like; ``[run.bootstrap]
+    set_k``'s second pass bootstraps those spectra at K = 2 (``fragment_k2_spectra``, the
+    spectra the fragment analysis keeps). A spectrum without a K = 2 fit keeps its K = 1 mean,
+    and so does every fragment of a parent averaged at three populations or more (owner:
+    fragments keep K = 1 there, no values above K = 2); the undeuterated control never
+    switches; a parent read only as its precursor ion (no MS1 spectrum) has no set decision, so
+    its fragments keep their K = 1 means. ``hxex analyse`` now makes the fragment outputs after
+    the peptide branch, which gives it the averages. Assessed (private: ms1_cut/README "Fragment
+    averages under a parent at two", frag_average/): the level is the parent's, not each
+    fragment's. Simulated fragments of 4, 7, and 11 residues, all carrying two populations (true
+    separation 0 to 6 D, high share 0.07 to 0.37, 4 to 48 times the noise), fitted through the
+    per-scan cut with the current code: the K = 1 mean is 0.00 to 0.03 D better below 1 D apart
+    (RMS 0.08 against 0.11-0.12 D), the K = 2 mean from 1.5 D on (RMS at 2 D 0.17 against
+    0.14, at 4 D 0.51 against 0.21); a fragment's own fitted separation is a poor gate (one
+    population fits two 1.1 D apart, q90 2.1; a true 2 D reads 1.05-2.6 D), so a 2 D gate on
+    the fragment sends half the real 2 D fragments back to the biased K = 1 mean; overall RMS
+    K = 1 0.42, K = 2 everywhere 0.216, gated at 1.5 or 2 D 0.206 / 0.204, at 3 D 0.226. On
+    the targeted dataset's closure (70 parent groups at two, 1,236 c-1/z-dot fragments) any
+    fragment gate from 0 to 2 D and following the parent's switch close equally (median miss
+    0.08-0.10 D, 2 % of pairs beyond 0.5 D; K = 1 throughout 8 %); closure tests only that
+    fragments and parent use one estimator. The K = 2 mean's errors are larger, as they should
+    be: bootstrap se 0.047 against 0.026 D (median ratio 1.69); its smaller error made the
+    K = 1 mean look more accurate than it is from 2 D apart, where its bias exceeds its spread.
+    Built check on the targeted dataset (bundle fitted with the current code): 25 parent sets
+    average from K = 2; 624 of 6,380 fragment rows switch (median change +0.02 D, 2 % by more
+    than 0.5 D), 624 spectra for set_k at K = 2 (about 1.5 minutes on the GPU), closure median
+    miss 0.06 D before and after with no pair flagged. The window's fragments tab follows the
+    same rule (owner: "yes"): ``parent_set_averages`` (hxex.report.analysis) makes the
+    peptides' decisions with the project's ``[analysis]`` settings, as ``hxex analyse`` does,
+    once per results and settings in the drawing thread (1.6 s on the targeted bundle; 624 kept
+    fragment points switch there too). Until ``hxex run`` brings an existing bundle up to date,
+    its bootstrap stage reads out of date wherever such fragments lack a K = 2 bootstrap (389 of
+    the 624 on that bundle), and those points have no error bar. Folded in (owner): the
+    Sequence tab names the samples one ``[analysis] fasta`` file is read for instead of "every
+    sample" (a one-sample project's coverage did not find its file; written by another
+    session). Tests ``test_fragments_follow_their_parents_k2_average``,
+    ``test_one_fasta_for_every_sample_names_the_samples``.

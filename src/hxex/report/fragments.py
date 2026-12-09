@@ -1032,7 +1032,8 @@ def _has_fragment_series(results) -> bool:
 
 
 def fragment_outputs(results, config, *, quiet: bool = False,
-                     page_size: tuple[float, float] | None = None, cancel=None):
+                     page_size: tuple[float, float] | None = None, cancel=None,
+                     averages: Mapping[tuple, int] | None = None):
     """The fragment part of an analysis (:class:`hxex.analysis.FragmentAnalysis` ``config``):
     tables (name -> columns) and figures (file stem -> function drawing it), or empty ones when
     the run has no fragment series. Per parent (``<sample>_<range>_z<charge>``):
@@ -1054,7 +1055,10 @@ def fragment_outputs(results, config, *, quiet: bool = False,
     ladder goes on over pages ``ladder_..._2``, each under its own precursor row. ``cancel``
     (:data:`hxex.hooks.CancelHook`) is asked before the uptake, between the parents of the
     rate fits and between the closure tables, so the window's Stop ends the minutes of ladder
-    fits (audit of 2026-11-15, E open question 2)."""
+    fits (audit of 2026-11-15, E open question 2). ``averages``
+    (:func:`hxex.analysis.species.set_average_ks` of the peptides' species table): the parent
+    sets whose average comes from K = 2, whose fragments and MS1 parents take their own K = 2
+    population-weighted means (:func:`hxex.analysis.fragment_uptake`)."""
     from ..analysis.fragments import (
         _PARTNERS,
         closure_table,
@@ -1085,7 +1089,9 @@ def fragment_outputs(results, config, *, quiet: bool = False,
 
     check_cancel(cancel)
     flags = config.leave_out_flags  # [analysis.fragments] leave_out_flags
-    uptake = fragment_uptake(results, leave_out_flags=flags)  # any other error is a real one
+    # the parents' sets whose average comes from K = 2 (the peptides' species table): their
+    # fragments' means are their own K = 2 population-weighted means
+    uptake = fragment_uptake(results, leave_out_flags=flags, averages=averages)
     if not len(uptake):
         return {}, []
     ions = list(config.ion_types) or fragment_ion_types(uptake)
@@ -1099,7 +1105,7 @@ def fragment_outputs(results, config, *, quiet: bool = False,
     pairs = [(a, b) for a in ions for b in ions
              if chem.ion_terminus(a) == "N" and chem.ion_terminus(b) == "C"
              and _PARTNERS[a[0]] == b[0]]
-    parents = parent_uptake(results)  # the closure's reference where the run read the parents
+    parents = parent_uptake(results, averages)  # the closure's reference, as the fragments
     closures = []
     for a, b in pairs:
         check_cancel(cancel)

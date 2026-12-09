@@ -515,3 +515,24 @@ def test_the_view_counts_the_groups_samples(qtbot, tmp_path):
     assert "C_extra is in no group" in about
     view._clicked(QUrl("res:3:6"))
     assert view.about.text().startswith("B_in_AB (group B): residue 6, Q; differs: B_alone L")
+
+
+def test_one_fasta_for_every_sample_names_the_samples(tmp_path):
+    """One [analysis] fasta file for every sample: the row names the samples it is read for
+    (owner, 2026-12-08: a one-sample project said "every sample"), so their coverage finds it;
+    without data to say which samples, the row keeps "every sample"."""
+    data = tmp_path / "SpecExport"
+    data.mkdir()
+    for name in ("WT", "M1"):  # SpecExport names a sample by its folder and FASTA
+        (data / name).mkdir()
+        (data / f"{name}.fasta").write_text(f">{name}\nMKPLAAGDKE\n", encoding="utf-8")
+    (tmp_path / "all.fasta").write_text(">P/3-12\nMKPLAAGDKE\n", encoding="utf-8")
+    path = tmp_path / "hxex.toml"
+    head = 'project = "seq"\n\n[input]\nformat = "specexport"\ndata_dir = "SpecExport"\n'
+    tail = '\n[analysis]\nfasta = "all.fasta"\n'
+    path.write_text(head + tail, encoding="utf-8")
+    assert [r.samples for r in project_sequences(path)[0]] == [["M1", "WT"]]
+    path.write_text(head + 'samples = ["WT"]\n' + tail, encoding="utf-8")
+    assert [r.samples for r in project_sequences(path)[0]] == [["WT"]]
+    path.write_text('project = "seq"\n' + tail, encoding="utf-8")  # no data: not known
+    assert [r.samples for r in project_sequences(path)[0]] == [["every sample"]]

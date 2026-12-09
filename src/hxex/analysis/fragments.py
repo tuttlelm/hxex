@@ -35,7 +35,7 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class FragmentUptake:
-    """K = 1 deuteration of every fragment-ion (and precursor-ion) spectrum, one row each.
+    """Deuteration of every fragment-ion (and precursor-ion) spectrum, one row each.
 
     Identity: ``sample``, ``condition`` (the fragment list's label, or the scan conditions:
     activation, pre-activation, filter), ``parent`` (its sequence), ``parent_start`` (the
@@ -43,9 +43,13 @@ class FragmentUptake:
     ``fragment`` (``'c-1:4'``; ``'M:8'`` for the precursor ion), ``ion_type``, ``length``
     (residues) and ``charge`` (of the fragment), ``activation``, ``data_id`` (the series) and
     ``rep``. Values: ``time`` (s), ``mean`` (deuterons beyond natural abundance) and ``mean_se``
-    (from the K = 1 bootstrap, NaN without one), ``n_amides`` (the exchangeable amides the
-    fragment holds; :func:`hxex.fragments.fragment_amides`), ``flagged`` (quality flags) and
-    ``spectrum_id``. ``nterm_subtract`` and ``amide_rules`` are those of the run's picker.
+    (from the bootstrap at that K, NaN without one), ``n_amides`` (the exchangeable amides the
+    fragment holds; :func:`hxex.fragments.fragment_amides`), ``flagged`` (quality flags),
+    ``spectrum_id`` and ``average_K``: the K the mean comes from, 1 (the one-population mean)
+    or 2 (the spectrum's own K = 2 population-weighted mean, where the parent's set has two
+    populations far apart and its own average comes from K = 2;
+    :func:`fragment_uptake` ``averages``). ``nterm_subtract`` and ``amide_rules`` are those of
+    the run's picker.
     ``run``: the run each row comes from ('' for one run, the run's name in a
     :class:`hxex.analysis.RunSet`; fragment rows always keep their run, as fragment series are
     never pooled) and ``merged``: whether the row's sample is a merged one (``merge`` of the
@@ -75,9 +79,12 @@ class FragmentUptake:
     amide_rules: chem.AmideRules = chem.DEFAULT_AMIDE_RULES
     run: np.ndarray | None = None
     merged: np.ndarray | None = None
+    average_K: np.ndarray | None = None
 
-    def __post_init__(self):  # built without them: one run, nothing merged
+    def __post_init__(self):  # built without them: one run, nothing merged, every mean K = 1
         _fill_runs(self)
+        k = self.average_K if self.average_K is not None else np.ones(len(self), dtype=np.int64)
+        object.__setattr__(self, "average_K", np.asarray(k, dtype=np.int64))
 
     def __len__(self) -> int:
         return len(self.time)
@@ -162,8 +169,47 @@ def _columns(table) -> dict[str, np.ndarray]:
 FRAGMENT_LEAVE_OUT_FLAGS = ("below_noise", "poor_envelope", "mz_shift", "overlapping_ion")
 
 
+def _average_index(averages: Mapping[tuple, int] | None) -> dict[tuple, int]:
+    """``averages`` (:func:`hxex.analysis.species.set_average_ks`: species set ``(run,
+    sample, peptide, modification, start, end, time)`` -> the K its average comes from) by
+    ``(run, sample, peptide, start, end, time)``: a fragment's parent carries no modification
+    (HISTORY 132)."""
+    out: dict[tuple, int] = {}
+    for key, k in (averages or {}).items():
+        run, sample, peptide, _modification, start, end, time = key
+        out[(str(run), str(sample), str(peptide), int(start), int(end),
+             round(float(time), 6))] = int(k)
+    return out
+
+
+def _parent_average(index: Mapping[tuple, int], run: str, sample: str, peptide: str,
+                    peptide_range: str, time: float) -> int:
+    """The K the parent's own average comes from at ``time`` (1 where its set is not in
+    ``index``, as for every control): its set in its own run, else in a merged sample's."""
+    start, _, end = str(peptide_range).partition("-")
+    key = (str(sample), str(peptide), int(start), int(end), round(float(time), 6))
+    return int(index.get((str(run), *key), index.get(("", *key), 1)))
+
+
+def k2_average(results, i: int) -> tuple[float, float]:
+    """Measurement ``i``'s own K = 2 population-weighted mean (deuterons) with its standard
+    error (the weighted mean of each resample of the bootstrap at K = 2, HISTORY 211; NaN
+    without one): NaN, NaN where no K = 2 fit was made."""
+    kf = results.fit.fits.get(2)
+    if kf is None:
+        return np.nan, np.nan
+    a, m = np.asarray(kf.A[i][:2], float), np.asarray(kf.means[i][:2], float)
+    if not (np.isfinite(a).all() and np.isfinite(m).all()) or a.sum() <= 0:
+        return np.nan, np.nan
+    boot = results.bootstrap_for(int(i), 2)
+    se = (float(boot.average_se[i]) if boot is not None and boot.covers(int(i))
+          and boot.average_se is not None else np.nan)
+    return float((a * m).sum() / a.sum()), se
+
+
 def fragment_uptake(results, *, exclude_flagged: bool = False,
-                    leave_out_flags: Sequence[str] = ()) -> FragmentUptake:
+                    leave_out_flags: Sequence[str] = (),
+                    averages: Mapping[tuple, int] | None = None) -> FragmentUptake:
     """The K = 1 deuteration of every fragment-ion spectrum of ``results`` (a run read from mzML
     or Thermo files with fragment targets, :func:`hxex.fragments.fragment_targets`). Spectra
     the review rejected are left out, flagged ones too with ``exclude_flagged`` (any flag) or
@@ -174,6 +220,16 @@ def fragment_uptake(results, *, exclude_flagged: bool = False,
     the kinetics. An undeuterated control without a time of its own is the start of the
     exchange: its rows have time 0.
 
+    Each row's ``mean`` is its K = 1 mean, except where the parent's own average comes from its
+    K = 2 fit: ``averages`` (:func:`hxex.analysis.species.set_average_ks` of the peptides'
+    species table) names the parent's set at that time with K = 2 (two populations at least
+    2 D apart, HISTORY 210). There every fragment and precursor ion of the parent takes its own
+    K = 2 population-weighted mean with that bootstrap's error (``average_K`` 2): one
+    population cannot describe such an envelope, and the parent's share holds in every fragment
+    (owner, 2026-12-08; private record of the targeted dataset). A spectrum without a K = 2 fit
+    keeps its K = 1 mean, and so does every fragment of a parent whose average comes from three
+    populations or more (no fragment values above K = 2 yet).
+
     From a :class:`hxex.analysis.RunSet`, the fragments of every run read from scan files, in
     one table whose ``run`` column names each row's run; a merged sample (``merge``) keeps the
     merge label in ``sample`` with ``merged`` True, so that the runs of one sample (two
@@ -182,18 +238,19 @@ def fragment_uptake(results, *, exclude_flagged: bool = False,
     from .runs import RunSet
 
     if isinstance(results, RunSet):
-        return _runset_uptake(results, exclude_flagged, leave_out_flags)
-    return _uptake(results, exclude_flagged, False, leave_out_flags)[0]
+        return _runset_uptake(results, exclude_flagged, leave_out_flags, averages)
+    return _uptake(results, exclude_flagged, False, leave_out_flags, averages)[0]
 
 
-def fragment_uptake_with_left_out(results, *, leave_out_flags: Sequence[str] = ()
+def fragment_uptake_with_left_out(results, *, leave_out_flags: Sequence[str] = (),
+                                  averages: Mapping[tuple, int] | None = None
                                   ) -> tuple[FragmentUptake, np.ndarray]:
     """:func:`fragment_uptake` of one run with the spectra the review rejected, those the
     analysis excludes and those carrying one of ``leave_out_flags`` kept in, and why each row is
     left out of the fragment analysis (``'rejected'``, ``'excluded'``, or the flags, as
     ``'below_noise;poor_envelope'``; '' for a row it keeps): the window draws the left-out rows
-    apart (owner, 2026-11-17)."""
-    return _uptake(results, False, True, leave_out_flags)
+    apart (owner, 2026-11-17). ``averages`` as in :func:`fragment_uptake`."""
+    return _uptake(results, False, True, leave_out_flags, averages)
 
 
 def fragment_left_out(results, *, leave_out_flags: Sequence[str] = ()) -> dict[str, np.ndarray]:
@@ -268,7 +325,8 @@ def fragment_flag_reasons(results, leave_out_flags: Sequence[str] = ()) -> np.nd
 
 
 def _uptake(results, exclude_flagged: bool, keep_left_out: bool,
-            leave_out_flags: Sequence[str] = ()):
+            leave_out_flags: Sequence[str] = (), averages: Mapping[tuple, int] | None = None,
+            run: str = "", quiet: bool = False):
     """:func:`fragment_uptake` of one run, and why each row is left out (all '' unless
     ``keep_left_out``)."""
     from ..fragments import fragment_amides
@@ -301,6 +359,8 @@ def _uptake(results, exclude_flagged: bool, keep_left_out: bool,
         keep &= ~flagged
     hits = fragment_flag_reasons(results, leave_out_flags)  # fragment ions only, not M
     means = fit.fits[1].means[:, 0]
+    index_k = _average_index(averages)
+    above_two: set[tuple] = set()  # parents whose average comes from three populations or more
     # controls carry no time (NaN) since they are set by role; the undeuterated one is time 0
     times = np.asarray(fit.time, dtype=float).copy()
     times[(np.asarray(fit.role, dtype=str) == UNDEUT) & ~np.isfinite(times)] = 0.0
@@ -328,7 +388,19 @@ def _uptake(results, exclude_flagged: bool, keep_left_out: bool,
         if key not in amides:
             amides[key] = len(fragment_amides(parent, label, nterm_subtract=nterm, rules=rules))
         boot = results.bootstrap_for(i, 1)
+        mean = float(means[i])
+        mean_se = float(boot.mean_se[i, 0]) if boot is not None else np.nan
         j = index[str(fit.spectrum_id[i])]
+        average_k = 1
+        if index_k and times[i] > 0:
+            parent_k = _parent_average(index_k, run, str(binned.sample[j]), parent.peptide,
+                                       extra["parent_range"], times[i])
+            if parent_k == 2:
+                k2_mean, k2_se = k2_average(results, i)
+                if np.isfinite(k2_mean):
+                    mean, mean_se, average_k = k2_mean, k2_se, 2
+            elif parent_k >= 3:
+                above_two.add((str(binned.sample[j]), parent.peptide, round(float(times[i]), 6)))
         ion, _, length = label.rpartition(":")
         values = {
             "sample": str(binned.sample[j]), "condition": _condition(target),
@@ -338,26 +410,35 @@ def _uptake(results, exclude_flagged: bool, keep_left_out: bool,
                 chem.parse_sequence(parent.peptide)),
             "charge": int(binned.charge[j]), "activation": target.activation or "",
             "data_id": int(fit.data_id[i]), "rep": int(binned.rep[j]),
-            "time": float(times[i]), "mean": float(means[i]),
-            "mean_se": float(boot.mean_se[i, 0]) if boot is not None else np.nan,
+            "time": float(times[i]), "mean": mean, "mean_se": mean_se,
             "n_amides": amides[key], "flagged": bool(flagged[i]),
-            "spectrum_id": str(fit.spectrum_id[i]),
+            "spectrum_id": str(fit.spectrum_id[i]), "average_K": average_k,
         }
         for name, value in values.items():
             rows[name].append(value)
         reasons.append(reason)
-    if skipped:
+    if skipped and not quiet:
         log.info("fragment_uptake: %d spectra of series that are not fragments left out", skipped)
+    switched = sum(k == 2 for k in rows["average_K"])
+    if switched and not quiet:
+        log.info("fragment_uptake: %d spectra under parents whose average comes from two "
+                 "populations far apart take their own K = 2 population-weighted mean%s",
+                 switched, f" (run {run})" if run else "")
+    if above_two and not quiet:
+        log.info("fragment_uptake: %d parent and time point(s) average three populations or "
+                 "more; their fragments keep their K = 1 means (no fragment values above "
+                 "K = 2)", len(above_two))
     kinds = {"parent_start": np.int64, "parent_charge": np.int64, "length": np.int64,
              "charge": np.int64, "data_id": np.int64, "rep": np.int64, "time": float,
-             "mean": float, "mean_se": float, "n_amides": np.int64, "flagged": bool}
+             "mean": float, "mean_se": float, "n_amides": np.int64, "flagged": bool,
+             "average_K": np.int64}
     return FragmentUptake(
         **{name: np.array(values, dtype=kinds.get(name, str)) for name, values in rows.items()},
         nterm_subtract=int(nterm), amide_rules=rules), np.array(reasons, dtype=object)
 
 
-def _runset_uptake(runs, exclude_flagged: bool,
-                   leave_out_flags: Sequence[str] = ()) -> FragmentUptake:
+def _runset_uptake(runs, exclude_flagged: bool, leave_out_flags: Sequence[str] = (),
+                   averages: Mapping[tuple, int] | None = None) -> FragmentUptake:
     """:func:`fragment_uptake` of the runs of a :class:`hxex.analysis.RunSet`."""
     from ..io.mzml import SCAN_READERS
 
@@ -368,8 +449,8 @@ def _runset_uptake(runs, exclude_flagged: bool,
         if not source or source.get("reader") not in SCAN_READERS:
             continue  # a folder format (MS1 tables): no fragments, nothing to read
         try:
-            u = fragment_uptake(results, exclude_flagged=exclude_flagged,
-                                leave_out_flags=leave_out_flags)
+            u = _uptake(results, exclude_flagged, False, leave_out_flags,
+                        _run_averages(runs, name, averages), run=name)[0]
         except ValueError as exc:
             raise ValueError(f"run {name}: {exc}") from exc
         if len(u):
@@ -390,6 +471,52 @@ def _runset_uptake(runs, exclude_flagged: bool,
         parts.append(cols)
     return FragmentUptake(**{key: np.concatenate([c[key] for c in parts]) for key in parts[0]},
                           nterm_subtract=first.nterm_subtract, amide_rules=first.amide_rules)
+
+
+def fragment_k2_spectra(results, averages: Mapping[tuple, int] | None,
+                        leave_out_flags: Sequence[str] = FRAGMENT_LEAVE_OUT_FLAGS) -> list[str]:
+    """The spectra of one run's fragment and precursor ions whose mean is their K = 2
+    population-weighted mean (:func:`fragment_uptake` with ``averages``): those the
+    fragment analysis keeps (``leave_out_flags`` as there), under a parent whose own average
+    comes from K = 2. ``[run.bootstrap] set_k`` bootstraps them at K = 2 (their errors).
+    Empty for a run not read from scan files."""
+    if not averages:
+        return []
+    try:
+        u = _uptake(results, False, False, leave_out_flags, averages, quiet=True)[0]
+    except ValueError:  # not read from mzML or Thermo files, or no K = 1 fits
+        return []
+    return [str(s) for s in u.spectrum_id[u.average_K == 2]]
+
+
+def _run_averages(runs, name: str, averages: Mapping[tuple, int] | None
+                  ) -> dict[tuple, int] | None:
+    """``averages`` of a :class:`hxex.analysis.RunSet`'s species table for its run ``name``,
+    keyed as in one run: the run's own sets (run ``name``), and those of the merged sample its
+    samples belong to (run '', the merge label), under the run's own sample names."""
+    if not averages:
+        return averages
+    out: dict[tuple, int] = {}
+    for key, k in averages.items():
+        run, sample, *rest = key
+        if str(run) == name:
+            out[("", sample, *rest)] = k
+    for key, k in averages.items():
+        run, sample, *rest = key
+        if str(run) == "":
+            for s in _merged_members(runs, name, str(sample)):
+                out.setdefault(("", s, *rest), k)
+    return out
+
+
+def _merged_members(runs, name: str, label: str) -> list[str]:
+    """The samples of run ``name`` that a :class:`hxex.analysis.RunSet` shows as ``label``."""
+    try:
+        samples = runs.runs[name].binned.sample
+    except AttributeError:
+        return []
+    return [s for s in dict.fromkeys(str(x) for x in samples)
+            if runs.is_merged(name, s) and runs.state(name, s)[1] == label]
 
 
 # --- which fragments have data to fit (the coverage figure) ----------------------------------
@@ -600,10 +727,11 @@ def _coverage(results, leave_out_flags: tuple[str, ...]) -> FragmentCoverage:
 
 @dataclass(frozen=True)
 class ParentUptake:
-    """K = 1 deuteration of the MS1 spectra of the fragments' parents (:func:`parent_uptake`),
+    """Deuteration of the MS1 spectra of the fragments' parents (:func:`parent_uptake`),
     one row each: ``run``, ``sample``, ``parent`` (its sequence), ``parent_charge``, ``rep``,
-    ``time`` (s; the undeuterated control 0) and ``mean`` (deuterons beyond natural abundance)
-    with ``mean_se`` (K = 1 bootstrap, NaN without one)."""
+    ``time`` (s; the undeuterated control 0) and ``mean`` (deuterons beyond natural abundance;
+    the K = 1 mean, or the K = 2 population-weighted mean where the parent's own average comes
+    from K = 2) with ``mean_se`` (that K's bootstrap, NaN without one)."""
 
     run: np.ndarray
     sample: np.ndarray
@@ -630,14 +758,17 @@ class ParentUptake:
                 (float(self.mean[i]), float(self.mean_se[i])) for i in np.flatnonzero(keep)}
 
 
-def parent_uptake(results) -> ParentUptake:
-    """The K = 1 deuteration of the MS1 spectra of every peptide that is the parent of a
+def parent_uptake(results, averages: Mapping[tuple, int] | None = None) -> ParentUptake:
+    """The deuteration of the MS1 spectra of every peptide that is the parent of a
     fragment series of ``results`` (read from mzML or Thermo files with ``parents``): the
     reference of the closure test where the run has it, since the precursor's own ion in the
     fragment scans can hold another species in the isolation window (on a targeted dataset, 2+
     precursors read 0.6 to 10 D above their MS1 spectra; HISTORY 307). Rejected spectra and
     fully deuterated controls are left out, as in :func:`fragment_uptake`. From a
-    :class:`hxex.analysis.RunSet`, every run's, with ``run`` and ``sample`` as there."""
+    :class:`hxex.analysis.RunSet`, every run's, with ``run`` and ``sample`` as there. Each
+    spectrum's mean is its K = 1 mean, or its K = 2 population-weighted mean where its set's
+    average comes from K = 2 (``averages``, as in :func:`fragment_uptake`, whose fragments
+    follow the same parent), so that the closure compares like with like."""
     from ..io.mzml import mzml_series_targets
     from .runs import RunSet
 
@@ -648,7 +779,7 @@ def parent_uptake(results) -> ParentUptake:
         parts = []
         for name, r in results.runs.items():
             try:
-                u = parent_uptake(r)
+                u = parent_uptake(r, _run_averages(results, name, averages))
             except ValueError:
                 continue  # not read from scan files
             if len(u):
@@ -680,6 +811,7 @@ def parent_uptake(results) -> ParentUptake:
     times = np.asarray(fit.time, dtype=float).copy()
     times[(np.asarray(fit.role, dtype=str) == UNDEUT) & ~np.isfinite(times)] = 0.0
     means = fit.fits[1].means[:, 0]
+    index_k = _average_index(averages)
     index = {str(s): j for j, s in enumerate(binned.spectrum_id)}
     for i in np.flatnonzero(keep):
         target = targets.get(int(fit.data_id[i]))
@@ -691,12 +823,18 @@ def parent_uptake(results) -> ParentUptake:
             continue
         j = index[str(fit.spectrum_id[i])]
         boot = results.bootstrap_for(i, 1)
+        mean = float(means[i])
+        mean_se = float(boot.mean_se[i, 0]) if boot is not None else np.nan
+        if index_k and times[i] > 0 and _parent_average(
+                index_k, "", str(binned.sample[j]), e.peptide, str(e.peptide_range),
+                times[i]) == 2:
+            k2_mean, k2_se = k2_average(results, i)
+            if np.isfinite(k2_mean):
+                mean, mean_se = k2_mean, k2_se
         for name, value in (("run", ""), ("sample", str(binned.sample[j])),
                             ("parent", e.peptide), ("parent_charge", int(e.charge)),
                             ("rep", int(binned.rep[j])), ("time", float(times[i])),
-                            ("mean", float(means[i])),
-                            ("mean_se", float(boot.mean_se[i, 0]) if boot is not None
-                             else np.nan)):
+                            ("mean", mean), ("mean_se", mean_se)):
             rows[name].append(value)
     return ParentUptake(**{n: np.array(v, dtype=kinds.get(n, str)) for n, v in rows.items()})
 

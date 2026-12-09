@@ -44,7 +44,7 @@ import dataclasses
 import logging
 import math
 import weakref
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -224,7 +224,8 @@ def above_max_fd(r, filters, controls=None, screen=None, use=None) -> np.ndarray
 
 
 def set_k_spectra(results, *, filters=None, exclude_flagged: bool = False,
-                  averages: Mapping[tuple, int] | None = None
+                  averages: Mapping[tuple, int] | None = None,
+                  fragment_flags: Sequence[str] | None = None
                   ) -> tuple[dict[str, tuple[int, ...]], int]:
     """The bootstraps ``[run.bootstrap] set_k`` wants for the labelled sets of one run's
     ``results`` (spectrum id -> K values), with the number of such sets: every spectrum of a
@@ -237,7 +238,10 @@ def set_k_spectra(results, *, filters=None, exclude_flagged: bool = False,
     pass's bootstraps), a set at two not among them wants K = 1 as well. A spectrum the review
     or the screens keep at one population gives its K = 1 mean: K = 1 only. Not the spectra the
     review rejected or the filters leave out, nor the controls. ``filters`` and
-    ``exclude_flagged`` as in :func:`set_tests`."""
+    ``exclude_flagged`` as in :func:`set_tests`. With ``averages``, the fragment and precursor
+    ions under a parent whose average comes from K = 2 want K = 2 too: their means are their
+    own K = 2 population-weighted means (:func:`hxex.analysis.fragment_k2_spectra`, those the
+    fragment analysis keeps with ``fragment_flags``; None: its default flags)."""
     tests = set_tests(results, filters=filters, exclude_flagged=exclude_flagged, quiet=True)
     run = _run_rows("", results, lambda _r, s: ("", s), filters, exclude_flagged, None)
     out: dict[str, tuple[int, ...]] = {}
@@ -256,6 +260,12 @@ def set_k_spectra(results, *, filters=None, exclude_flagged: bool = False,
         else:
             ks = (k,)
         out[str(results.fit.spectrum_id[i])] = ks
+    if averages:
+        from .fragments import FRAGMENT_LEAVE_OUT_FLAGS, fragment_k2_spectra
+
+        flags = FRAGMENT_LEAVE_OUT_FLAGS if fragment_flags is None else tuple(fragment_flags)
+        for sid in fragment_k2_spectra(results, averages, flags):
+            out[sid] = tuple(sorted({*out.get(sid, ()), 2}))
     return out, len(sets)
 
 

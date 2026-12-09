@@ -46,6 +46,7 @@ from .results_tree import (
     Peptide,
     left_out,
     left_out_counts,
+    parent_averages,
     peptides,
     point_ks,
     points,
@@ -689,18 +690,25 @@ class ResultsWorkspace(QWidget):
     def _fragment_table(self, results, flags=()):
         """The fragment uptake of ``results``, left-out rows included, and why each is left out
         (:func:`hxex.analysis.fragment_uptake_with_left_out`, with the ``flags`` the analysis
-        leaves out) and whether each came from a kinetics run: made once per results and flags
-        (a review decision makes new results). Called in the drawing thread only."""
+        leaves out) and whether each came from a kinetics run: made once per results, flags and
+        analysis settings (a review decision makes new results). The fragments of a parent whose
+        set averages two populations far apart take their own K = 2 means, as in ``hxex
+        analyse`` (:func:`~hxex.gui.results_tree.parent_averages`, with the project's
+        ``[analysis]`` settings). Called in the drawing thread only."""
         from ..analysis import fragment_uptake_with_left_out
         from ..report.fragments import _kinetics_rows
 
         flags = tuple(flags)
+        config = self.analysis_config
         cached = getattr(self, "_fragments_of", None)
-        if cached is None or cached[0] is not results or cached[1] != flags:
-            uptake, why = fragment_uptake_with_left_out(results, leave_out_flags=flags)
-            cached = (results, flags, uptake, why, _kinetics_rows(results, uptake))
+        if (cached is None or cached[0] is not results or cached[1] != flags
+                or cached[2] is not config):
+            averages = parent_averages(results, config)
+            uptake, why = fragment_uptake_with_left_out(results, leave_out_flags=flags,
+                                                        averages=averages)
+            cached = (results, flags, config, uptake, why, _kinetics_rows(results, uptake))
             self._fragments_of = cached
-        return cached[2:]
+        return cached[3:]
 
     def _fragment_flags(self) -> tuple[str, ...]:
         """The quality flags whose fragment spectra the analysis leaves out: the project's

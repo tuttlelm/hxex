@@ -29,6 +29,22 @@ listed in `fragment_left_out.csv` (see [Experiments: fragments](experiments.md#f
 In the window, the Results tree's "left out" column names them as `fragment quality flag`,
 with the flags in brackets, and its "left out" filter finds them.
 
+**When the parent has two populations far apart.** At some time points a sample holds two
+populations whose deuterium differs a lot, for example a few percent of unfolded molecules
+beside the folded protein. One population cannot describe such an envelope: its one-population
+(K = 1) mean sits on the larger population, not on the average of the two. For peptides,
+*hxex* then takes each spectrum's own two-population (K = 2) mean, weighted by the two
+populations' shares, wherever the peptide's set has two populations at least 2 D apart (see
+[Statistics: two populations far apart](statistics.md#two-populations-far-apart)). The fragments follow their parent: at
+such a time point every fragment and precursor ion of that parent takes its own K = 2 weighted
+mean too, and so does the parent's MS1 spectrum in the closure. The column `average_K` of
+`fragment_uptake.csv` says which mean each row is (1 or 2). Its error comes from the bootstrap
+at K = 2, which `[run.bootstrap] set_k` makes for those spectra; these errors are larger than
+the K = 1 ones (about 1.7 times on the targeted dataset), because they measure the value used.
+A fragment without a K = 2 fit keeps its K = 1 mean, and so does every fragment of a parent
+whose set has three populations or more. The window's fragments tab follows the same rule, with
+the project's `[analysis]` settings.
+
 **Which fragment charges.** Every fragment charge the run read is analysed, each charge on
 its own: its own traces, ladder, and rates (a 1+ and a 2+ ladder of one ion series are never
 combined). To analyse only some charges, list them:

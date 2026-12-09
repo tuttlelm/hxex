@@ -439,6 +439,33 @@ def fragment_series_ids(results) -> tuple[set[int], bool]:
     return series, bool(targets) and len(series) == len(targets)
 
 
+def parent_set_averages(results, config: AnalysisConfig | None = None) -> dict[tuple, int]:
+    """The peptide sets of ``results`` (one run, or a :class:`hxex.analysis.RunSet`) whose
+    average comes from K = 2 or more (:func:`hxex.analysis.species.set_average_ks`), as the
+    analysis settings ``config`` (its defaults when None) decide them on the peptides alone,
+    the fragment series left out as ``hxex analyse`` leaves them: what the fragments follow
+    (:func:`hxex.analysis.fragment_uptake` ``averages``). Empty without K = 2 fits or without
+    peptides read from MS1 spectra. For the window, which draws the fragments without an
+    analysis; ``hxex analyse`` takes the same from its own species table."""
+    cfg = config if config is not None else AnalysisConfig()
+    runs = results.runs if isinstance(results, RunSet) else {"": results}
+    cfg = _fitted_ks(cfg, runs)
+    if 2 not in cfg.ks:
+        return {}
+    split = {name: fragment_series_ids(r) for name, r in runs.items()}
+    if all(only for _, only in split.values()):
+        return {}
+    peptides = {name: r.without_series(split[name][0]) if split[name][0] else r
+                for name, r in runs.items()}
+    pep = (RunSet(peptides, merge=results.merge) if isinstance(results, RunSet)
+           else peptides[""])
+    up = species_uptake(pep, ks=cfg.ks, exclude_flagged=cfg.exclude_flagged,
+                        filters=cfg.filters, controls=cfg.controls,
+                        min_population=cfg.choice_limits.min_population,
+                        populations=population_rule(cfg.populations, pep))
+    return set_average_ks(up) if len(up) else {}
+
+
 def _peptide_outputs(results, config: AnalysisConfig, base, up, cancel=None, shared=None,
                      window: dict | None = None):
     """The tables (name -> columns) and figures (stem -> drawing function) of the peptide
@@ -1671,14 +1698,12 @@ def analysis_outputs(results, config: AnalysisConfig, *, base: str | Path = ".",
     split = {name: fragment_series_ids(r) for name, r in runs.items()}
     any_fragments = any(series for series, _ in split.values())
     only_fragments = all(only for _, only in split.values())
-    if config.fragments is not None and any_fragments:
-        if _time_scale(results) == "order":
-            raise ValueError("the fragment analysis (ladder kinetics) needs real times, and "
-                             "[input] time_scale = \"order\" says the times only order the "
-                             "points (fragments = false leaves it out)")
-        check_cancel(cancel)
-        frag_tables, frag_jobs = fragment_outputs(results, config.fragments,
-                                                  page_size=config.page_size, cancel=cancel)
+    if config.fragments is not None and any_fragments and _time_scale(results) == "order":
+        raise ValueError("the fragment analysis (ladder kinetics) needs real times, and "
+                         "[input] time_scale = \"order\" says the times only order the "
+                         "points (fragments = false leaves it out)")
+    everything = results  # the peptide branch below keeps the peptides alone
+    averages = None  # the peptide sets whose average comes from K = 2 or more
     tables, jobs = {}, []
     window: dict = {}  # what the window's tree needs beside the figures (never written)
     if not only_fragments:
@@ -1697,6 +1722,7 @@ def analysis_outputs(results, config: AnalysisConfig, *, base: str | Path = ".",
                             populations=config.populations)
         check_cancel(cancel)
         if len(up):
+            averages = set_average_ks(up)  # the fragments follow their parent's
             tables, jobs = _peptide_outputs(results, config, base, up, cancel=cancel,
                                             window=window,
                                             shared=shared)
@@ -1711,6 +1737,11 @@ def analysis_outputs(results, config: AnalysisConfig, *, base: str | Path = ".",
             found = _flags_found(tables, config, runs)
             if len(found["name"]):
                 tables["flags"] = found
+    if config.fragments is not None and any_fragments:
+        check_cancel(cancel)
+        frag_tables, frag_jobs = fragment_outputs(everything, config.fragments,
+                                                  page_size=config.page_size, cancel=cancel,
+                                                  averages=averages)
     tables.update(frag_tables)
     jobs += frag_jobs
     return AnalysisOutputs(_with_pooled_identities(tables, runs), jobs, config, window)

@@ -313,8 +313,10 @@ and z do not); `[run.picker.amide_rules]` changes this per ion type.
 
 **Analysis** (`[analysis.fragments]`, written whenever a run has fragments):
 
-- `fragment_uptake.csv`: the K=1 deuteration of every fragment and of the precursor read with
-  them.
+- `fragment_uptake.csv`: the deuteration of every fragment and of the precursor read with
+  them: the K=1 mean, or the spectrum's own K=2 weighted mean where its parent has two
+  populations far apart (`average_K`; see
+  [Fragment residues](fragment-residues.md)).
 - Flagged spectra left out: fragment spectra flagged `below_noise`, `poor_envelope`,
   `mz_shift`, or `overlapping_ion` are left out of every fragment output, and listed with their
   flags in `fragment_left_out.csv`. On a targeted dataset, and on infusion kinetics of three of

@@ -452,6 +452,73 @@ def test_the_windows_fragment_page_draws_left_out_spectra_apart():
     assert all(np.isnan(r["mean_se"]) for r in out)
 
 
+def test_fragments_follow_their_parents_k2_average():
+    """Where the parent's set averages two populations far apart (set_average_ks gives it
+    K = 2), its fragments, precursor ions and MS1 spectrum take their own K = 2
+    population-weighted means with that bootstrap's errors (average_K 2); a spectrum without a
+    K = 2 fit keeps its K = 1 mean, as does every fragment of a parent averaged at three
+    populations, and the undeuterated control (time 0) never switches; set_k then wants those
+    fragments at K = 2 (fragment_k2_spectra)."""
+    from hxex.analysis import fragment_k2_spectra, k2_average, parent_uptake
+    from hxex.io.mzml import MzmlTarget
+
+    frags = fragment_targets(PARENT, "M c:2,4 z:3", activation="ETD")
+    targets = [MzmlTarget(PARENT)] + frags
+    source = {"reader": "mzml", "targets": [t.to_dict() for t in targets],
+              "series": [{"data_id": i, "sample": "S", "target": i}
+                         for i in range(len(targets))]}
+    nt = len(targets)
+    times = [0.0, 30.0, 60.0]
+    data_id = np.array([d for _ in times for d in range(nt)])
+    time = np.array([t for t in times for _ in range(nt)])
+    n = len(data_id)
+    ids = np.array([f"p:S/x/{d}/{t:g}" for d, t in zip(data_id, time, strict=True)])
+    role = np.where(time == 0, "undeut", "").astype("<U8")
+    means1 = np.full(n, 1.0)
+    shares = np.array([[0.7, 0.3]] * n)
+    positions = np.array([[0.5, 4.0]] * n)
+    c4 = next(d for d, t in enumerate(targets) if dict(t.entry.extra).get("fragment") == "c:4")
+    positions[(data_id == c4) & (time == 30.0)] = np.nan  # no K = 2 fit for this c:4 spectrum
+    fit = _Fit(means1, data_id, np.where(time == 0, np.nan, time), ids, role=role)
+    fit.fits[2] = SimpleNamespace(A=shares, means=positions)
+
+    class Boot:
+        def __init__(self, k):
+            self.k = k
+            self.mean_se = np.full((n, 2), 0.01 * k)
+            self.average_se = np.full(n, 0.07)
+
+        def covers(self, i):
+            return True
+
+    boots = {1: Boot(1), 2: Boot(2)}
+    results = SimpleNamespace(
+        settings=SimpleNamespace(spectra_source=source, picker=PickerConfig(nterm_subtract=1)),
+        fit=fit, review=None, quality=None, bootstrap_for=lambda i, k: boots[k],
+        binned=SimpleNamespace(spectrum_id=ids, sample=np.full(n, "S"), rep=np.ones(n, int),
+                               charge=np.array([targets[d].entry.charge for d in data_id])))
+    assert k2_average(results, 1 + nt) == (pytest.approx(0.7 * 0.5 + 0.3 * 4.0), 0.07)
+    key = ("", "S", PARENT.peptide, "", 11, 18)
+    averages = {(*key, 30.0): 2, (*key, 60.0): 3}
+    u0, u = fragment_uptake(results), fragment_uptake(results, averages=averages)
+    assert (u0.average_K == 1).all() and np.allclose(u0.mean, 1.0)
+    at30 = u.time == 30.0
+    no_k2 = at30 & (u.data_id == c4)
+    switched = at30 & ~no_k2
+    assert (u.average_K[switched] == 2).all() and np.allclose(u.mean[switched], 1.55)
+    assert np.allclose(u.mean_se[switched], 0.07)
+    assert (u.average_K[~switched] == 1).all() and np.allclose(u.mean[~switched], 1.0)
+    assert np.allclose(u.mean_se[~switched], 0.01)
+    assert "average_K" in u.columns() and u.select(switched).average_K.tolist() == [2] * int(
+        switched.sum())
+    assert sorted(fragment_k2_spectra(results, averages)) == sorted(u.spectrum_id[switched])
+    assert fragment_k2_spectra(results, None) == []
+    p0, p = parent_uptake(results), parent_uptake(results, averages)
+    assert np.allclose(p0.mean, 1.0)
+    assert p.mean[p.time == 30.0].tolist() == [pytest.approx(1.55)]
+    assert np.allclose(p.mean[p.time != 30.0], 1.0)
+
+
 def test_closure_of_complementary_ions():
     """c_k + z_(n-k) and a_k + x_(n-k) hold the precursor's amides between them: the synthetic
     ladder closes exactly, and a fragment fitted 0.4 D too high is flagged."""

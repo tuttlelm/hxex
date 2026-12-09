@@ -159,6 +159,11 @@ def project_sequences(project) -> tuple[list[SequenceRow], object, str]:
             made, gone = _analysis_fasta(config.fasta, project.parent)
         except Exception as exc:  # noqa: BLE001 - said in the view
             return [], annotations, f"[analysis] fasta does not read: {exc}"
+        if EVERY in made:  # one file for every sample: named by the samples it is read for
+            names = _samples_read(loaded, stored, read)
+            if names:
+                value = made.pop(EVERY)
+                made.update(dict.fromkeys(names, value))
         for name, value in made.items():
             if ":" in name or name == EVERY or read(name):
                 found[name] = value
@@ -265,6 +270,23 @@ def project_sequences(project) -> tuple[list[SequenceRow], object, str]:
 
 
 EVERY = "every sample"  # the row name of one [analysis] fasta file for every sample
+
+
+def _samples_read(loaded, stored, read) -> list[str]:
+    """The samples one ``[analysis] fasta`` file stands for, so its row names them rather than
+    "every sample": the samples the data hold (:func:`hxex.config.data_samples`) that the
+    project reads, else those the run stored sequences for. None when comparing runs (the
+    runs' bundles hold the samples) or when neither says: the row keeps "every sample"."""
+    config = loaded.analysis
+    if config is not None and config.runs:
+        return []
+    from ..config import data_samples
+
+    try:
+        names = data_samples(loaded)
+    except Exception:  # noqa: BLE001 - only the row's name
+        names = []
+    return [n for n in (names or list(stored)) if read(n)]
 
 
 def _unused_fasta_keys(loaded) -> list[str]:

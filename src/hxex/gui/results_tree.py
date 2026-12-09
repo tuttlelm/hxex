@@ -297,6 +297,21 @@ def spectrum_sets(results, config=None) -> list | None:
         return sets_of(results, config)
 
 
+def parent_averages(results, config=None) -> dict:
+    """The peptide sets whose average comes from K = 2 or more, which the fragments follow
+    (:func:`hxex.report.analysis.parent_set_averages`, with the analysis settings ``config``),
+    worked out with the log quiet; empty when the results do not allow it."""
+    from ..report.analysis import parent_set_averages
+
+    with _quiet_here():
+        try:
+            return parent_set_averages(results, config)
+        except Exception as exc:  # noqa: BLE001 - the fragments then show their K = 1 means
+            logging.getLogger(__name__).info(
+                "the fragments' parents' two-population averages are not known: %s", exc)
+            return {}
+
+
 def left_out(results, config=None) -> list[str]:
     """Why the analysis settings ``config`` (:class:`hxex.analysis.AnalysisConfig`; its
     defaults when None) leave each spectrum of ``results`` out, '' for the ones kept: the

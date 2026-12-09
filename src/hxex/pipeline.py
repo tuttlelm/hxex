@@ -1065,8 +1065,17 @@ def _set_k_wanted(result: RunResult, by_k, review, analysis, averages=None
     filters = getattr(analysis, "filters", None) or SpeciesFilters()
     spectra, n_sets = set_k_spectra(Results.from_run(result, review=review), filters=filters,
                                     exclude_flagged=bool(getattr(analysis, "exclude_flagged",
-                                                                 False)), averages=averages)
+                                                                 False)), averages=averages,
+                                    fragment_flags=_fragment_flags(analysis))
     return _set_k_missing(result.fit, by_k, spectra), n_sets, len(spectra)
+
+
+def _fragment_flags(analysis) -> tuple[str, ...] | None:
+    """The flags whose fragment spectra the analysis ``analysis`` leaves out
+    (``[analysis.fragments] leave_out_flags``; None: the default ones)."""
+    fragments = getattr(analysis, "fragments", None)
+    flags = getattr(fragments, "leave_out_flags", None)
+    return None if flags is None else tuple(flags)
 
 
 def _set_averages(results, analysis) -> dict[tuple, int]:
@@ -1161,12 +1170,18 @@ def _set_k_part(result: RunResult, review, analysis, progress, cancel) -> RunRes
     averages = _set_averages(Results.from_run(result, review=review), analysis)
     second = _set_k_wanted(result, result.bootstrap_by_k, review, analysis, averages)[0]
     if second:
-        n = sum(len(r) for r in second.values())
-        total += n
-        log.info("bootstrapping %d spectra of sets at two populations at K = 1: their average "
-                 "is the one-population mean (their two positions lie close), "
-                 "([run.bootstrap] set_k)", n)
-        start_stage(progress, "bootstrap set K, at K = 1", *_EXTRA)
+        total += sum(len(r) for r in second.values())
+        if second.get(1):
+            log.info("bootstrapping %d spectra of sets at two populations at K = 1: their "
+                     "average is the one-population mean (their two positions lie close), "
+                     "([run.bootstrap] set_k)", len(second[1]))
+        if second.get(2):
+            log.info("bootstrapping %d fragment and precursor-ion spectra at K = 2: their "
+                     "parent's average comes from two populations far apart, so theirs is "
+                     "their own K = 2 population-weighted mean ([run.bootstrap] set_k)",
+                     len(second[2]))
+        start_stage(progress, "bootstrap set K, at K = 1" if set(second) == {1}
+                    else "bootstrap set K, second pass", *_EXTRA)
         result = dataclasses.replace(result, bootstrap_by_k=_bootstrap_at(
             result.config, result.measurements, result.fit, result.bootstrap_by_k, second,
             cancel, progress=progress))
@@ -2232,7 +2247,8 @@ def _bundle_set_k_missing(b, bootstrap: BootstrapConfig | None, held, analysis) 
     results = dataclasses.replace(Results.from_bundle(b), bootstrap_by_k=dict(held or {}))
     averages = _set_averages(results, analysis)
     spectra, _ = set_k_spectra(results, filters=filters, averages=averages,
-                               exclude_flagged=bool(getattr(analysis, "exclude_flagged", False)))
+                               exclude_flagged=bool(getattr(analysis, "exclude_flagged", False)),
+                               fragment_flags=_fragment_flags(analysis))
     return bool(_set_k_missing(b.fit(), held, spectra))
 
 
