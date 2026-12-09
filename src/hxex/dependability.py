@@ -38,6 +38,19 @@ TWO_RAISED = 0.05
 # the dependability states the flags dictionary explains (hxex.flags, family "population")
 FLAG_STATES = ("proportional_noise_fallback", "controls_two_raised")
 
+# the shape misfit is measured only for the population test's simulated null, its one use
+# (HISTORY 472): the reason it was not, by the run's population test
+OFF = "off"
+NOT_NEEDED = {None: "population test is off",
+              "chi_square": "population test is using the chi-square reference"}
+
+
+def not_needed(null: str | None) -> str:
+    """Why the shape misfit was not measured, for the run log, ``hxex info`` and the window:
+    ``null`` None for a run without the population test, ``"chi_square"`` for its chi-square
+    reference."""
+    return f"not measured: not needed ({NOT_NEEDED[null]})"
+
 
 @dataclass(frozen=True)
 class Check:
@@ -90,6 +103,24 @@ def band_edges(b: ShapeBand) -> str:
     if b.low <= 0:
         return f"< {b.high:,.0f}"
     return f"{b.low:,.0f} to < {b.high:,.0f}"
+
+
+def library_off(null: str | None) -> list[Check]:
+    """The library's three checks in the :data:`OFF` state: the run's population test does
+    not simulate its null (``null`` None: no test; ``"chi_square"``), so no shape misfit was
+    measured. The text names the reason; ``hxex info`` shows it in its ``shape misfit`` row,
+    the window with the noise stage, never among what stood in."""
+    return [Check("shape_bands", OFF, "shape misfit " + not_needed(null), {"null": null}),
+            Check("shared_share", OFF, "", {}), Check("misfit_kind", OFF, "", {})]
+
+
+def off_check(checks: Sequence[Check]) -> Check | None:
+    """The record's ``shape_bands`` check when the shape misfit was not measured because the
+    run did not need it (:data:`OFF`), else None (measured, or a record made before)."""
+    for c in checks:
+        if c.name == "shape_bands" and c.state == OFF:
+            return c
+    return None
 
 
 def library_checks(library: ShapeLibrary | None, *, n_bright: int | None = None
@@ -228,11 +259,14 @@ def noise_checks(curve) -> list[Check]:
     return checks
 
 
-def controls_two_check(two: Mapping[str, int], total: Mapping[str, int]) -> Check:
+def controls_two_check(two: Mapping[str, int], total: Mapping[str, int],
+                       null: str = "simulated") -> Check:
     """The sixth check: the share of control sets (by role) the population test (set) reads at
     two populations or more after the 0.5 D rule; ``raised`` above :data:`TWO_RAISED` in
-    either role (the measured misfit may then carry real populations or another species);
-    ``not_assessed`` when no control set was tested."""
+    either role (with the simulated ``null``, the measured misfit may then carry real
+    populations or another species; with the chi-square reference, which allows for no shape
+    misfit, the departures are judged against noise alone); ``not_assessed`` when no control
+    set was tested."""
     words = {"undeut": "undeuterated", "fulldeut": "fully deuterated"}
     rates = {r: two.get(r, 0) / total[r] for r in total if total.get(r)}
     if not rates:
@@ -243,26 +277,35 @@ def controls_two_check(two: Mapping[str, int], total: Mapping[str, int]) -> Chec
                "rate": {r: float(v) for r, v in rates.items()}}
     if not raised:
         return Check("control_sets", "ok", "", numbers)
-    text = ("; ".join(f"{_pct(v)} of {words.get(r, r)} control sets read two populations "
-                      f"({two[r]} of {total[r]})" for r, v in raised.items())
-            + " (expected 1 to 2 %): the measured misfit may include real populations or "
-            "another species, so the population test is less strict than it should be")
+    text = "; ".join(f"{_pct(v)} of {words.get(r, r)} control sets read two populations "
+                     f"({two[r]} of {total[r]})" for r, v in raised.items())
+    if null == "chi_square":
+        text += (" (expected 1 to 2 % with the simulated null): the chi-square reference "
+                 "allows for no shape misfit, so departures from one population are judged "
+                 "against noise alone")
+    else:
+        text += (" (expected 1 to 2 %): the measured misfit may include real populations or "
+                 "another species, so the population test is less strict than it should be")
     return Check("control_sets", "raised", text, numbers)
 
 
-def dependability(curve, library: ShapeLibrary | None) -> tuple[Check, ...]:
+def dependability(curve, library: ShapeLibrary | None, *, off: bool = False,
+                  null: str | None = None) -> tuple[Check, ...]:
     """The dependability record of a run's noise and misfit from the measurements alone (the
     sixth check, the control sets, is added once the population test exists:
-    :func:`controls_two_check`)."""
-    checks = library_checks(library)
+    :func:`controls_two_check`); with ``off``, the library was not measured because the run's
+    population test (``null``: None, no test; ``"chi_square"``) does not need it
+    (:func:`library_off`)."""
+    checks = library_off(null) if off else library_checks(library)
     checks[1:1] = noise_checks(curve)
     return tuple(checks)
 
 
 def dependability_lines(checks: Sequence[Check]) -> list[str]:
     """The sentences of a record that name something that stood in or looks off (the plain
-    states say nothing), for ``hxex info`` and the window."""
-    return [c.text for c in checks if c.text]
+    states say nothing), for ``hxex info``'s ``noise checks``: not the shape misfit's
+    :data:`OFF` state, which nothing stood in for."""
+    return [c.text for c in checks if c.text and c.state != OFF]
 
 
 def flagged_states(checks: Sequence[Check]) -> list[str]:

@@ -151,6 +151,13 @@ is the price of not pretending such a misfit is noise.
 `hxex info` shows the misfit by band (`shape misfit`): each band's brightness range, number
 of controls, the size of each component, the bin-by-bin leftover, and the shared share.
 
+The shape misfit is measured only when the population test simulates its spectra (`null =
+"simulated"`, the default), since that is its only use. Without the population test, or with
+its chi-square reference (`null = "chi_square"`, as in the `quick` preset), `hxex run` skips
+it and `hxex info` says `shape misfit  not measured: not needed (population test is off)` or
+`(population test is using the chi-square reference)`; the fits are the same either way.
+Turning the simulated test on later measures it on the next `hxex run`, which keeps the fits.
+
 ## What `hxex info` shows
 
 For pre-summed formats `hxex info` shows what was measured from the controls, for example:
@@ -223,7 +230,9 @@ and the Run tab of the window shows the same sentences on the noise mark. The si
   (1 to 2 % expected). Above 5 % the misfit the test allows for was measured from controls
   that may carry another species or a real second form, so the test may be less strict than it
   should be: look at those control sets (`species_uptake.csv`, the `undeut` and `fulldeut` rows
-  with `set_test_K` 2) and reject the ones on another species.
+  with `set_test_K` 2) and reject the ones on another species. With the chi-square reference
+  there is no measured misfit: the line then says that departures from one population are
+  judged against noise alone, which reads more control sets at two.
 
 The two states that read like warnings, `proportional_noise_fallback` and
 `controls_two_raised`, are listed in [the flags dictionary](flags.md) and repeated by

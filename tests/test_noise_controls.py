@@ -25,7 +25,7 @@ from hxex.noise import (
 )
 from hxex.picking import PickerConfig, plan_bins
 from hxex.pipeline import RunConfig, run
-from hxex.population_test import simulate_null
+from hxex.population_test import PopulationTestConfig, simulate_null
 from hxex.spectra import PeptideEntry, Spectrum, SpectrumSet
 from test_picking import sticks
 
@@ -265,19 +265,23 @@ PICK = PickerConfig(zero_filling=3, noise_threshold=100.0)
 PEPTIDE = "RDKVQKEYAL"
 
 
-def raw_with_counting_noise(n_series=6):
-    return SpectrumSet.from_spectra(counting_spectra(n_series))
+def raw_with_counting_noise(n_series=6, **kw):
+    return SpectrumSet.from_spectra(counting_spectra(n_series, **kw))
 
 
-def counting_spectra(n_series=6):
-    plan = plan_bins(PEPTIDE, 2, config=PICK)
-    shape = chem.isotope_clusters(PEPTIDE)[0]
+def counting_spectra(n_series=6, lo=3.5, hi=4.5, c=0.0, peptide=PEPTIDE):
+    """Pre-summed spectra of one peptide: ``n_series`` series of three undeuterated controls and
+    two labelled spectra, tops ``10 ** uniform(lo, hi)``, counting noise (and a proportional
+    term ``c``)."""
+    plan = plan_bins(peptide, 2, config=PICK)
+    shape = chem.isotope_clusters(peptide)[0]
     shape = shape / shape.max()
     spectra_, rng = [], np.random.default_rng(0)
     for s in range(n_series):
-        entry = PeptideEntry(f"f{s}.xlsx", "S", PEPTIDE, "0001-0010", 1, 10, 2)
+        n = len(peptide)
+        entry = PeptideEntry(f"f{s}.xlsx", "S", peptide, f"0001-{n:04d}", 1, n, 2)
         for k, (t, rep) in enumerate([(0.0, 1), (0.0, 2), (0.0, 3), (60.0, 1), (60.0, 2)]):
-            height = 10 ** rng.uniform(3.5, 4.5)
+            height = 10 ** rng.uniform(lo, hi)
             if t == 0.0:
                 peaks = {i: height * shape[i] for i in range(min(len(shape), len(plan.pred_mz)))
                          if height * shape[i] > 20}
@@ -285,7 +289,8 @@ def counting_spectra(n_series=6):
                 peaks = {i: height * np.exp(-0.5 * ((i - 3.0) / 1.2) ** 2)
                          for i in range(len(plan.pred_mz))}
             mz, y = sticks(plan, peaks)
-            y = np.clip(y + rng.standard_normal(len(y)) * np.sqrt(4 * y + 25), 0, None)
+            y = np.clip(y + rng.standard_normal(len(y)) * np.sqrt(4 * y + 25 + (c * y) ** 2),
+                        0, None)
             spectra_.append(Spectrum(mz, y, entry, np.nan if t == 0.0 else t, rep, data_id=s,
                                      label=f"s{s}c{k}", spectrum_id=f"p:f{s}.xlsx#{k + 1}",
                                      role="undeut" if t == 0.0 else ""))
@@ -311,25 +316,33 @@ def test_a_run_measures_the_curve_once_and_the_bundle_keeps_it(tmp_path):
         assert stored == curve
         text = _noise_curve_text(b.fit())
         assert text.startswith("per bin, z x b1 x I at the fit, with b1 = ") and "S " in text
-        # the noise stage's other measurements (HISTORY 461) are in the record: these short
-        # undeuterated envelopes have fewer than six bins at 5 % of the top, so no control
-        # measures the shape misfit (the null then carries the counting noise alone, named),
-        # and no group of control bins is bright enough for the pre-summed proportional term
-        # (the named fallback)
-        assert stored.shape == curve.shape and stored.dependability == curve.dependability
-        assert b.manifest["noise_curve"]["shape"]["bands"] == []
+        # the noise stage's other measurements (HISTORY 461) are in the record: without the
+        # population test no shape misfit is measured (HISTORY 472), and no group of control
+        # bins is bright enough for the pre-summed proportional term (the named fallback)
+        assert stored.shape is None and stored.dependability == curve.dependability
+        assert b.manifest["noise_curve"]["shape"] is None
     assert "no proportional term (not measurable" in text
-    assert curve.shape is not None and curve.shape.bands == ()
     assert curve.c2_groups == 0 and curve.c2_used == 0.0
     states = {c.name: c.state for c in curve.dependability}
-    assert states["shape_bands"] == "empty" and states["proportional_noise"] == "fallback"
+    assert states["shape_bands"] == "off" and states["proportional_noise"] == "fallback"
     from hxex.cli import _noise_checks_text, _shape_text
     from hxex.dependability import flagged_states
 
     assert flagged_states(curve.dependability) == ["proportional_noise_fallback"]
-    assert "no shape misfit measured" in _noise_checks_text(res.fit)
-    assert "proportional noise not measurable" in _noise_checks_text(res.fit)
-    assert _shape_text(res.fit).startswith("none measured")
+    assert _noise_checks_text(res.fit).startswith("proportional noise not measurable")
+    assert "shape misfit" not in _noise_checks_text(res.fit)
+    assert _shape_text(res.fit) == "not measured: not needed (population test is off)"
+    # with the population test: these short undeuterated envelopes have fewer than six bins at
+    # 5 % of the top, so no control measures the shape misfit (the null then carries the
+    # counting noise alone, named), the rest as without it
+    tested = run(raw, dataclasses.replace(cfg, bootstrap=None,
+                                          population_test=PopulationTestConfig(simulations=4)))
+    on = tested.fit.noise_curve
+    assert on == curve and on.c2_groups == 0
+    assert on.shape is not None and on.shape.bands == ()
+    assert {c.name: c.state for c in on.dependability}["shape_bands"] == "empty"
+    assert "no shape misfit measured" in _noise_checks_text(tested.fit)
+    assert _shape_text(tested.fit).startswith("none measured")
 
 
 def test_a_copied_replicate_is_refused_and_shared_controls_count_once(tmp_path):
@@ -495,3 +508,23 @@ def test_the_weights_follow_the_fit_and_a_tall_envelope_is_not_missed():
     record = {**curve.to_dict(), "model_error": 0.09, "model_error_at": "prediction"}
     assert ControlsNoise.from_dict(record) == curve
     assert ControlsNoise.from_dict(curve.to_dict()) == curve
+
+
+def test_a_pre_summed_run_measures_c_whether_or_not_the_test_needs_the_shape_misfit(tmp_path):
+    """Without the population test only the controls' fit for the proportional term is made
+    (HISTORY 472): ``c`` is the one a run with the test measures, the shape misfit absent."""
+    # a long peptide: a control needs six bins at 5 % of its top
+    raw = raw_with_counting_noise(n_series=20, lo=4.3, hi=5.3, c=0.02,
+                                  peptide="RDKVQKEYALGGHHKKLLMFPEPTIDEKKWAL")
+    fit = FitConfig(k_max=2, adam_steps=60, n_restarts=2, backend=CPU,
+                    noise=NoiseConfig("gaussian", percent=3.0, estimate="controls"))
+    cfg = RunConfig(picker=PICK, fit=fit, bootstrap=None, controls=None)
+    off = run(raw, cfg).fit.noise_curve
+    on = run(raw, dataclasses.replace(
+        cfg, population_test=PopulationTestConfig(simulations=4))).fit.noise_curve
+    assert off.c2_groups > 0 and on.c2_groups == off.c2_groups
+    assert off.c2 == on.c2 and off.c2_se == on.c2_se and off == on
+    assert off.shape is None and on.shape is not None
+    assert {c.name: c.state for c in off.dependability}["proportional_noise"] == "controls"
+    assert [c for c in off.dependability if c.name == "proportional_noise"] == \
+        [c for c in on.dependability if c.name == "proportional_noise"]

@@ -325,7 +325,8 @@ def test_a_run_measures_one_curve_per_scan_file_and_keeps_it(scan_project, tmp_p
     text = _noise_curve_text(res.fit)
     assert text.startswith("per bin, a2 + z x b1 x I + c2 x I^2 at the fit, one curve "
                            "per scan file") and "b1 median" in text
-    assert curve.shape is not None and curve.dependability  # the shape misfit measured too
+    # no population test: no shape misfit (its one use is the test's simulated null)
+    assert curve.shape is None and curve.dependability[0].state == "off"
     with open_bundle(out) as b:
         assert b.fit().noise_curve == curve
         assert b.manifest["noise_curve"]["files"][0]["route"] == "split"
@@ -400,6 +401,98 @@ def test_an_update_keeping_every_fit_tests_and_records_the_new_shape_misfit(
     with open_bundle(out) as b:
         assert b.fit().noise_curve.shape == new
         assert b.manifest["noise_curve"]["shape"] == new.to_dict()
+    for f in dataclasses.fields(PopulationTest):
+        x = getattr(updated.population_test, f.name)
+        if isinstance(x, np.ndarray) and x.dtype.kind == "f" and x.ndim:
+            np.testing.assert_allclose(x, getattr(fresh.population_test, f.name),
+                                       rtol=1e-4, atol=1e-3, err_msg=f.name)
+
+
+def _shape_fits(monkeypatch):
+    """Counts the noise stage's K = 1 fits of the controls (the only caller of
+    ``scaled_prediction`` when the population test is off)."""
+    import hxex.population_test as population_test
+
+    calls = []
+    real = population_test.scaled_prediction
+
+    def counted(*a, **k):
+        calls.append(len(a[2]))
+        return real(*a, **k)
+
+    monkeypatch.setattr(population_test, "scaled_prediction", counted)
+    return calls
+
+
+def test_without_the_simulated_null_no_shape_misfit_is_measured(scan_project, monkeypatch):
+    """The shape misfit's one use is the population test's simulated null (HISTORY 472):
+    without the test, and with its chi-square reference, the noise stage fits no control and
+    the record says why; the noise curve and the fits are those of a run with the test."""
+    from hxex.cli import _noise_checks_text, _noise_plan_text, _shape_text
+    from hxex.population_test import PopulationTestConfig
+
+    _, raw = scan_project
+    tested = _tested_config()
+    calls = _shape_fits(monkeypatch)
+    off = run(raw, dataclasses.replace(tested, population_test=None))
+    assert calls == []  # no control fitted for the shape misfit
+    curve = off.fit.noise_curve
+    assert curve.shape is None
+    states = {c.name: c.state for c in curve.dependability}
+    assert states == {"shape_bands": "off", "shared_share": "off", "misfit_kind": "off",
+                      "proportional_noise": "files", "file_curves": states["file_curves"]}
+    assert _shape_text(off.fit) == "not measured: not needed (population test is off)"
+    assert "shape misfit" not in _noise_checks_text(off.fit)
+    on = run(raw, tested)
+    assert on.fit.noise_curve == curve and on.fit.noise_curve.shape is not None
+    for k in off.fit.k_values:
+        np.testing.assert_array_equal(off.fit.fits[k].means, on.fit.fits[k].means)
+    chi = run(raw, dataclasses.replace(
+        tested, population_test=PopulationTestConfig(simulations=4, null="chi_square")))
+    curve = chi.fit.noise_curve
+    assert curve.shape is None and curve == on.fit.noise_curve
+    assert _shape_text(chi.fit) == ("not measured: not needed (population test is using the "
+                                    "chi-square reference)")
+    assert "control_sets" in {c.name for c in curve.dependability}  # the sixth check stays
+    assert "no shape misfit (it is measured only" in _noise_plan_text("mzml", None)
+    assert "no shape misfit" in _noise_plan_text("mzml", chi.config.population_test)
+    assert "the shape misfit the population test allows for" in _noise_plan_text(
+        "mzml", tested.population_test)
+
+
+def test_the_sixth_check_under_the_chi_square_reference_says_noise_alone():
+    from hxex.dependability import controls_two_check
+
+    simulated = controls_two_check({"fulldeut": 3}, {"fulldeut": 20})
+    chi = controls_two_check({"fulldeut": 3}, {"fulldeut": 20}, null="chi_square")
+    assert simulated.state == chi.state == "raised"
+    assert "the measured misfit may include real populations" in simulated.text
+    assert chi.text == ("15.0 % of fully deuterated control sets read two populations (3 of "
+                        "20) (expected 1 to 2 % with the simulated null): the chi-square "
+                        "reference allows for no shape misfit, so departures from one "
+                        "population are judged against noise alone")
+
+
+def test_turning_the_test_on_later_measures_the_shape_misfit_and_keeps_the_fits(
+        scan_project, tmp_path, caplog):
+    """A bundle made without the test, then the simulated test turned on: the next run keeps
+    every fit, measures the shape misfit, and tests with it as a fresh run does."""
+    from hxex.io.bundle import bundle_manifest
+    from hxex.population_test import PopulationTest
+    from hxex.stages import _shape_off
+
+    _, raw = scan_project
+    tested, out = _tested_config(), tmp_path / "results"
+    run(raw, dataclasses.replace(tested, population_test=None), out=out)
+    assert _shape_off(bundle_manifest(out))
+    caplog.set_level("INFO")
+    updated = run(raw, tested, out=out, overwrite=True)
+    n = len(raw)
+    assert any("keep their fit" in r.message and f"{n} of {n}" in r.message
+               for r in caplog.records)
+    fresh = run(raw, tested)
+    assert updated.fit.noise_curve.shape == fresh.fit.noise_curve.shape is not None
+    assert not _shape_off(bundle_manifest(out))
     for f in dataclasses.fields(PopulationTest):
         x = getattr(updated.population_test, f.name)
         if isinstance(x, np.ndarray) and x.dtype.kind == "f" and x.ndim:

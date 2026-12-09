@@ -698,7 +698,7 @@ def cmd_check(args) -> int:
                                     if level is not None else "low_purity off"))
     if inp is not None and getattr(project.run.fit, "noise", None) is not None \
             and project.run.fit.noise.estimate == "controls":
-        _say(f"{'noise':14s} {_noise_plan_text(inp.format)}")
+        _say(f"{'noise':14s} {_noise_plan_text(inp.format, project.run.population_test)}")
     if inp is not None:
         device, problem = _device_text(project)
         _say(f"{'fits on':14s} {device}")
@@ -1337,8 +1337,7 @@ def _check_scan_files(project, index_rows: list | None = None) -> list[str]:
             _say("  noise: this file's own curve, from "
                  + ("each scan against its neighbours" if run.time is None and not run.role
                     else "the odd and even halves of each spectrum's scans")
-                 + "; the shape misfit the population test allows for from the run's "
-                 "controls")
+                 + _shape_plan_clause(project.run.population_test))
         unmatched = unmatched_precursors(table, mine, [True] * len(mine),
                                          [n > 0 for n in counts])
         if unmatched:
@@ -1888,10 +1887,22 @@ def _peak_measure_text(measure) -> str:
     return measure.describe()
 
 
-def _noise_plan_text(fmt: str) -> str:
+def _shape_plan_clause(test) -> str:
+    """The shape misfit's clause of ``hxex check``'s noise lines: measured from the run's
+    controls when the population test (``test``) simulates its null, its one use (HISTORY
+    472), else not measured."""
+    if test is not None and test.null == "simulated":
+        return ("; the shape misfit the population test allows for, from the run's "
+                "undeuterated and fully deuterated controls")
+    return ("; no shape misfit (it is measured only for the population test's simulated null, "
+            "which this project does not use)")
+
+
+def _noise_plan_text(fmt: str, test=None) -> str:
     """What the noise stage will measure for a project of format ``fmt`` (``hxex check``),
     before any spectrum is read: the route of the counting curve, where the proportional term
-    comes from and what stands in without it, and the shape misfit."""
+    comes from and what stands in without it, and the shape misfit (with the population test
+    ``test``'s simulated null only)."""
     from .config import SCAN_FORMATS
 
     if fmt in SCAN_FORMATS:
@@ -1902,8 +1913,10 @@ def _noise_plan_text(fmt: str) -> str:
                  "proportional term from their residual beyond counting in the bright bins "
                  "(this format has no scans; with no control group bright enough, 0, named "
                  "in hxex info)")
-    return (route + "; the shape misfit the population test allows for, from the run's "
-            "undeuterated and fully deuterated controls (hxex info shows what was measured)")
+    shape = _shape_plan_clause(test)
+    if test is not None and test.null == "simulated":
+        shape += " (hxex info shows what was measured)"
+    return route + shape
 
 
 def _noise_curve_text(fit) -> str:
@@ -1993,6 +2006,12 @@ def _shape_text(fit) -> str:
     curve = fit.noise_curve
     if curve is None:
         return ""
+    from hxex.dependability import NOT_NEEDED, not_needed, off_check
+
+    off = off_check(curve.dependability)
+    if off is not None:  # the run's population test did not need it (HISTORY 472)
+        null = off.numbers.get("null")
+        return not_needed(null if null in NOT_NEEDED else None)
     library = curve.shape
     if library is None or not library.bands or not library.n_controls:
         return ("none measured (no usable control with a K = 1 fit): the population test's "

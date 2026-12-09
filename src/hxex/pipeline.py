@@ -628,8 +628,11 @@ def _shape_part(curve, picked, meas: Measurements, config: RunConfig, files, mea
     the full curve with that ``c`` (:func:`hxex.misfit.shape_library`), what the population
     test's null draws, and (3) the dependability record (:func:`hxex.dependability.dependability`);
     the sixth check, the control sets, is added at the run's end (:func:`_dependability_part`).
+    The shape misfit is measured only when the population test simulates its null (its one
+    use; HISTORY 472): otherwise the record names it as not needed, and only the controls
+    without a scan file's curve are fitted, for ``c`` (none on scan-file data).
     ``curve`` with them."""
-    from .dependability import dependability
+    from .dependability import dependability, not_needed
     from .fit import fit_models
     from .fit.measurements import ion_identity
     from .misfit import presummed_c, shape_library
@@ -660,7 +663,21 @@ def _shape_part(curve, picked, meas: Measurements, config: RunConfig, files, mea
                 first[i] = True
         rows = first
     idx = np.flatnonzero(rows)
-    if not len(idx):
+    test = config.population_test
+    # the shape misfit's one use is the population test's simulated null (HISTORY 472)
+    library_needed = test is not None and test.null == "simulated"
+    null = None if test is None else test.null
+    names_all = np.asarray(files, dtype=str)
+    if not library_needed:
+        log.info("shape misfit %s", not_needed(null))
+        # only the pre-summed route's proportional term needs the controls' fit: the spectra
+        # without a scan file's curve
+        idx = np.array([i for i in idx if not names_all[i]
+                        or names_all[i] not in curve.file_curves()], dtype=int)
+        if not len(idx) or not curve.n_controls:
+            return dataclasses.replace(curve, dependability=dependability(curve, None, off=True,
+                                                                          null=null))
+    elif not len(idx):
         log.info("shape misfit not measured: no usable undeuterated or fully deuterated "
                  "control; the population test's null carries the counting noise alone")
         return dataclasses.replace(curve, dependability=dependability(curve, None))
@@ -676,7 +693,7 @@ def _shape_part(curve, picked, meas: Measurements, config: RunConfig, files, mea
             pred.append(p * float(fitted.obs_scale[j]))
     obs = [np.asarray(meas.observed[i], dtype=np.float64) for i in idx]
     charge = meas.charges()[idx]
-    names = np.asarray(files, dtype=str)[idx]
+    names = names_all[idx]
     plain = np.array([not f or f not in curve.file_curves() for f in names])
     if plain.any() and curve.n_controls:  # the pre-summed route's proportional term
         var0 = bin_noise(obs, charge, curve, files=names).variances(pred)
@@ -694,6 +711,9 @@ def _shape_part(curve, picked, meas: Measurements, config: RunConfig, files, mea
             log.warning("per-bin noise: the proportional term cannot be measured (no scans, "
                         "and no group of control bins bright enough): c = 0 is used, named in "
                         "hxex info")
+    if not library_needed:
+        return dataclasses.replace(curve, dependability=dependability(curve, None, off=True,
+                                                                      null=null))
     var = bin_noise(obs, charge, curve, files=names).variances(pred)
     library = shape_library(obs, pred, var, [ion_identity(r) for r in meas.random_id[idx]])
     checks = dependability(curve, library)
@@ -735,7 +755,8 @@ def _dependability_part(result: RunResult, review=None) -> RunResult:
             continue
         total[role] += 1
         two[role] += int(t.K >= 2)
-    check = controls_two_check(two, total)
+    check = controls_two_check(two, total,
+                               null=getattr(result.config.population_test, "null", "simulated"))
     if check.state == "raised":
         log.warning("noise: %s", check.text)
     checks = tuple(c for c in curve.dependability if c.name != "control_sets") + (check,)

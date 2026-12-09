@@ -512,7 +512,7 @@ _add("proportional_noise_fallback", "population", "run",
      "The run's proportional noise term could not be measured, so the fit's weights hold the "
      "floor and counting terms alone (c = 0).",
      "Nothing is changed: the fit's errors are read without a proportional term, and the "
-     "population test's null carries whatever the controls show beyond counting.",
+     "population test's simulated null carries whatever the controls show beyond counting.",
      "A pre-summed format (SpecExport, HX-Express, pooled folders) has no scans to measure the "
      "term from; it is read from the controls' residual beyond counting in the bright bins, "
      "and this run has no group of control bins bright enough (mean fit of 40,000 or more). "
@@ -525,8 +525,10 @@ _add("controls_two_raised", "population", "run",
      "`hxex analyse`",
      "More than 5 % of the undeuterated or fully deuterated control sets read two populations "
      "or more (1 to 2 % expected).",
-     "Nothing is changed: the shape misfit the population test allows for was measured from "
-     "these controls, so the test may be less strict than it should be.",
+     "Nothing is changed. With the population test's simulated null, the shape misfit it "
+     "allows for was measured from these controls, so the test may be less strict than it "
+     "should be; with the chi-square reference, which allows for no shape misfit, departures "
+     "from one population are judged against noise alone.",
      "Control sets hold one population; sets reading two carry another species or a real "
      "second form, which then sizes the misfit the test forgives. The private study saw 1-2 % "
      "on clean datasets and about 6 % where fully deuterated controls were wide for some ions.",

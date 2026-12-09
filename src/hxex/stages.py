@@ -266,6 +266,15 @@ def noise_notes(manifest: Mapping) -> list[str]:
     return [str(c.get("text")) for c in record if isinstance(c, Mapping) and c.get("text")]
 
 
+def _shape_off(manifest: Mapping) -> bool:
+    """Whether the bundle's noise record says the shape misfit was not measured because its
+    run did not need it (HISTORY 472: measured only for the population test's simulated
+    null)."""
+    record = (manifest.get("noise_curve") or {}).get("dependability") or ()
+    return any(isinstance(c, Mapping) and c.get("name") == "shape_bands"
+               and c.get("state") == "off" for c in record)
+
+
 def standing(project, bundle: str | Path | None, *, slow: bool = True) -> Standing:
     """Where the bundle of ``project`` (``bundle``, default its ``[output] bundle``; ``project``
     None: the bundle alone, judged only on the code that made it) stands, stage by stage (see
@@ -654,7 +663,11 @@ def plan_parts(project, manifest: Mapping, standing_: Standing,
     else:
         say("pick", "peak picks")
     if standing_["noise"].state != OFF:
-        say("noise", "estimates noise")
+        test = getattr(project.run, "population_test", None)
+        if test is not None and test.null == "simulated" and _shape_off(manifest):
+            say("noise", "estimates noise, with the shape misfit the population test needs")
+        else:
+            say("noise", "estimates noise")
     changed = set(facts.get("settings_changed") or ())
     engine_cause = bool(facts.get("engine_differs"))
     stopped = {st.name for st in standing_.stages

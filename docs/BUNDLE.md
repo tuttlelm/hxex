@@ -163,8 +163,11 @@ used), `shape` (the run's shape misfit by brightness band, what the population t
 draws: `n_controls` and `bands`, each with `low`, `high` (null: no upper limit), `n`,
 `n_replicated`, `mean` and `variances` (the three Legendre components: tilt, flattened top,
 skew), `shared`, `perbin_sd`, `perbin_shared`, `excess_sd`, `lag1_real`, `lag1_draw`;
-`hxex.misfit.ShapeLibrary`) and `dependability` (one entry per check of what the noise stage
-measured and what stood in: `name`, `state`, `text`, `numbers`; `hxex.dependability.Check`). The
+`hxex.misfit.ShapeLibrary`; null since 2026-12-09 when the run's population test does not
+simulate its null, HISTORY 472, the record's `shape_bands` entry then in the state `off` with
+`numbers.null` the reason: null, no test, or `"chi_square"`) and `dependability` (one entry
+per check of what the noise stage measured and what stood in: `name`, `state`, `text`,
+`numbers`; `hxex.dependability.Check`). The
 `model_error` and `model_error_at` keys of records written before 2026-12-07 are not read
 (such fits were made by other fitting code and are fitted again on the next run);
 `hxex.noise.ControlsNoise`),

@@ -259,3 +259,20 @@ def test_kept_checksums_follow_a_changed_file(tmp_path):
     finally:
         identity.keep_checksums(False)
     assert identity._KEPT is None
+
+
+def test_the_plan_names_the_shape_misfit_a_simulated_test_now_needs(tmp_path):
+    """A bundle whose run did not need the shape misfit (HISTORY 472), and a project that now
+    simulates the population test's null: the plan says the noise stage measures it."""
+    path = _made(tmp_path)
+    bundle = tmp_path / "out"
+    off = {"name": "shape_bands", "state": "off", "text": "", "numbers": {"null": None}}
+    _edit_manifest(bundle, lambda d: d.__setitem__(
+        "noise_curve", {**(d.get("noise_curve") or {}), "dependability": [off]}))
+    assert standing(_project(path), None).plan_of("noise") == ["estimates noise"]
+    path.write_text(path.read_text().replace("k_max = 1", "k_max = 2")
+                    + "\n[run.population_test]\nsimulations = 4\n")
+    assert standing(_project(path), None).plan_of("noise") == [
+        "estimates noise, with the shape misfit the population test needs"]
+    path.write_text(path.read_text() + 'null = "chi_square"\n')
+    assert standing(_project(path), None).plan_of("noise") == ["estimates noise"]

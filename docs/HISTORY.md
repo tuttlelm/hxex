@@ -12824,3 +12824,34 @@ CSVs or mzML if wanted.
     fits again once on its next `hxex run`, with the same results. The stored record reads as
     before (the same keys; `hxex.noise` reads it with `hxex.dependability.Check`). A test in
     tests/test_misfit.py checks that a change of wording leaves the engine fingerprint as it is.
+
+472. **The shape misfit is measured only for the simulated null** (owner, 2026-12-09;
+    design note in the private plans folder, `shape_library_gate.md`, decisions 1 and 3). The
+    shape library of item 461 has one use, the population test's simulated null (and, through
+    its stored draws, the set test's covariance); the population test's chi-square reference
+    and a run without the test never draw it. The noise stage (`pipeline._shape_part`) now
+    measures it only when `[run.population_test] null = "simulated"` (the default; with
+    `decide_up_to` the steps up to it are simulated). Otherwise it fits no control on scan-file
+    data, and on pre-summed data only the controls without a scan file's curve, for the
+    proportional term `c` the weights need (the same `c` as a run with the test: tested); the
+    fits are the same either way. The record's three library checks are in a new state `off`
+    with the reason (`numbers.null`), and the owner's words: the run log and `hxex info`'s
+    `shape misfit` row say "not measured: not needed (population test is off)" or "(population
+    test is using the chi-square reference)", the window's Run tab shows it on the noise mark;
+    `hxex info`'s `noise checks` leave it out (nothing stood in), and `hxex check`'s noise lines
+    say "no shape misfit (it is measured only for the population test's simulated null, which
+    this project does not use)". The sixth check (control sets at two) stays under the
+    chi-square reference with its own words: "... (expected 1 to 2 % with the simulated null):
+    the chi-square reference allows for no shape misfit, so departures from one population are
+    judged against noise alone"; the flags dictionary's `controls_two_raised` and
+    `proportional_noise_fallback` say which null they speak of. Turning the simulated test on
+    later: the noise stage is worked out on every run, so the next `hxex run` measures the
+    misfit, keeps every fit (item 470 gives the kept fits the new curve), tests with it as a
+    fresh run does (tested), and the plan says "estimates noise, with the shape misfit the
+    population test needs". Bundles made before keep the library they measured and read as
+    before. Timings (the design note, six study datasets, one CPU thread): the control fit is
+    nearly all of the noise stage, 11 to 74 s on scan-file data, now skipped there without the
+    simulated test (on a GPU about a quarter to a third of the run's fitting time; under 1 % of
+    a run with the simulated test). The words live outside the engine (item 471): no bundle
+    fits again. Tests in tests/test_file_noise.py, tests/test_noise_controls.py, tests/test_stages.py;
+    guide noise-model.md, BUNDLE.md, flags.md regenerated.
