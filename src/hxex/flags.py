@@ -505,7 +505,7 @@ _add("more_populations_possible", "population", "spectrum, and peptide and time"
      "Set with `{run.population_test.decide_up_to}`; a run that decides more populations tells.",
      guide="population-test.md#turning-it-on")
 # the two states of the noise stage's dependability record that read like warnings
-# (hxex.misfit.FLAG_STATES): per run, not per spectrum
+# (hxex.dependability.FLAG_STATES): per run, not per spectrum
 _add("proportional_noise_fallback", "population", "run",
      "`hxex info` (`noise checks`), the Run tab's noise mark, the log of `hxex run` and "
      "`hxex analyse`",
@@ -677,7 +677,7 @@ def produced() -> dict[str, tuple[str, ...]]:
     """Every name the code writes, by family, from the modules that write them."""
     from .analysis.species import LEFT_OUT_REASONS
     from .controls import CONTROL_FLAGS
-    from .misfit import FLAG_STATES
+    from .dependability import FLAG_STATES
     from .picking.screen import SCREEN_SCORES
     from .quality import FLAG_NAMES
 
@@ -857,7 +857,7 @@ def run_counts(results) -> tuple[dict[str, int], dict[str, str]]:
             counts[name] = int(np.sum(column))
     curve = getattr(getattr(results, "fit", None), "noise_curve", None)
     if curve is not None:  # the noise stage's record: per run, present or not
-        from .misfit import flagged_states
+        from .dependability import flagged_states
 
         for name in flagged_states(curve.dependability):
             counts[name] = 1

@@ -570,7 +570,7 @@ class ControlsNoise:
     measured per sample (only when the controls route is used). ``shape`` is the run's shape
     misfit by brightness band (:class:`hxex.misfit.ShapeLibrary`, what the population test's
     null draws; None: not measured) and ``dependability`` the record of what was measured and
-    what stood in (:func:`hxex.misfit.dependability`); neither enters ``==`` (they do not
+    what stood in (:func:`hxex.dependability.dependability`); neither enters ``==`` (they do not
     change a fit)."""
 
     b1: float
@@ -590,7 +590,7 @@ class ControlsNoise:
     c2_se: float = float("nan")
     c2_groups: int = 0
     shape: Any = None  # hxex.misfit.ShapeLibrary
-    dependability: tuple = ()  # hxex.misfit.Check
+    dependability: tuple = ()  # hxex.dependability.Check
 
     def _key(self) -> tuple:
         """The values compared by ``==``: a NaN (not measured) equals a NaN."""
@@ -703,7 +703,8 @@ class ControlsNoise:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> ControlsNoise:
-        from .misfit import Check, ShapeLibrary
+        from .dependability import Check
+        from .misfit import ShapeLibrary
 
         def num(x) -> float:
             return float("nan") if x is None else float(x)

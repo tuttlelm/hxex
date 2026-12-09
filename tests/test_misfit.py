@@ -12,6 +12,16 @@ from scipy.stats import binom
 
 from hxex.analysis.set_test import _ion_covariance
 from hxex.config import run_config_from
+from hxex.dependability import (
+    Check,
+    band_edges,
+    controls_two_check,
+    dependability,
+    dependability_lines,
+    flagged_states,
+    library_checks,
+    noise_checks,
+)
 from hxex.fit import FitConfig, Measurements, fit_models
 from hxex.fit.measurements import ion_identity
 from hxex.misfit import (
@@ -19,19 +29,11 @@ from hxex.misfit import (
     MEASURED,
     NONE,
     THIN,
-    Check,
     ShapeBand,
     ShapeLibrary,
-    band_edges,
-    controls_two_check,
-    dependability,
-    dependability_lines,
     envelope_positions,
-    flagged_states,
     legendre_basis,
-    library_checks,
     misfit_draw,
-    noise_checks,
     presummed_c,
     shape_library,
 )
@@ -301,3 +303,26 @@ def test_the_retired_model_error_setting_is_dropped_with_a_warning(caplog):
     assert not hasattr(config.fit.noise, "model_error")
     assert any("model_error = 9.0: no longer a setting" in r.getMessage()
                for r in caplog.records)
+
+
+def test_the_records_words_are_outside_the_engine(tmp_path, monkeypatch):
+    """The dependability record's wording lives outside the engine's files (HISTORY 471): a
+    change to it leaves the engine fingerprint, and so every bundle's fits, as they are."""
+    import shutil
+
+    import hxex
+    from hxex import _engine
+
+    root = tmp_path / "hxex"
+    shutil.copytree(hxex.__path__[0], root)
+    monkeypatch.setattr(_engine, "__file__", str(root / "_engine.py"))
+    def engine():  # engine_fingerprint() is cached for the process
+        return _engine._fingerprint(_engine.ENGINE)
+
+    before = engine()
+    record = root / "dependability.py"
+    record.write_text(record.read_text().replace("expected 1 to 2 %", "expected 1-2 %"))
+    assert engine() == before
+    misfit = root / "misfit.py"
+    misfit.write_text(misfit.read_text() + "\n# a change\n")
+    assert engine() != before

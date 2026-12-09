@@ -34,7 +34,7 @@ A band with fewer than :data:`MIN_BAND` controls but at least :data:`MIN_TABLE` 
 spectra an independent per-bin misfit of the band's measured excess instead (the smooth
 components cannot be told from counting on so few); a band with fewer takes the nearest
 measured band's draw; a run without controls draws the counting noise alone. Each state is
-named in the dependability record (:func:`dependability`, ``hxex info``).
+named in the dependability record (:mod:`hxex.dependability`, ``hxex info``).
 
 Pre-summed formats (SpecExport, HX-Express, pooled folders) have no scans to measure the
 proportional noise term ``c`` from; :func:`presummed_c` reads it from the same controls'
@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -72,17 +72,10 @@ BIN_SHARE = 0.05
 # the controls' residual lag-1 correlation below the smooth draw's by more than this: the
 # misfit is bin-to-bin (the per-bin leftover carries it), not a shape
 LAG1_PER_BIN = 0.2
-# the share of control sets reading two populations above which the measured misfit may hold
-# real populations or another species (the study: 1-2 % on clean datasets, 5.7 % where the
-# fully deuterated controls were ion-specifically wide)
-TWO_RAISED = 0.05
 C_FROM = 4e4  # mean fit of a group of bins from which the controls' leftover reads c
 C_GROUP_FACTOR = 1.5  # log-spaced intensity groups of the bins
 C_GROUP_MIN = 20  # bins a group needs
 MEASURED, THIN, NONE, EMPTY = "measured", "thin", "none", "empty"
-
-# the dependability states the flags dictionary explains (hxex.flags, family "population")
-FLAG_STATES = ("proportional_noise_fallback", "controls_two_raised")
 
 
 def legendre_basis(x, n: int = N_COMPONENTS) -> np.ndarray:
@@ -525,242 +518,3 @@ def presummed_c(observed: Sequence[np.ndarray], predicted: Sequence[np.ndarray],
     draws = [d for d in draws if np.isfinite(d)]
     se = float(np.std(draws, ddof=1)) if len(draws) >= 2 else float("nan")
     return c, se, n_groups
-
-
-# --- the dependability record -----------------------------------------------------------------
-
-@dataclass(frozen=True)
-class Check:
-    """One check of the per-run dependability record: ``name``, its ``state``, a sentence for
-    people (``text``; empty in the plain state, where nothing stood in) and the ``numbers``
-    behind it."""
-
-    name: str
-    state: str
-    text: str = ""
-    numbers: dict[str, Any] = field(default_factory=dict)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"name": self.name, "state": self.state, "text": self.text,
-                "numbers": dict(self.numbers)}
-
-    @classmethod
-    def from_dict(cls, d: Mapping[str, Any]) -> Check:
-        return cls(str(d["name"]), str(d["state"]), str(d.get("text", "")),
-                   dict(d.get("numbers") or {}))
-
-
-def _pct(x: float) -> str:
-    return f"{100 * x:.1f} %"
-
-
-def _whole_run(b: ShapeBand) -> bool:
-    return b.low <= 0 and np.isinf(b.high)
-
-
-def _band_text(b: ShapeBand) -> str:
-    """The controls of a band in words: every control of the run for a band without limits,
-    else those whose tallest bin (in the run's intensity units) is within its edges."""
-    if _whole_run(b):
-        return "all of the run's controls"
-    if np.isinf(b.high):
-        return f"controls with a tallest bin of {b.low:,.0f} or more"
-    if b.low <= 0:
-        return f"controls with a tallest bin below {b.high:,.0f}"
-    return f"controls with a tallest bin of {b.low:,.0f} or more and below {b.high:,.0f}"
-
-
-def band_edges(b: ShapeBand) -> str:
-    """A band's edges in short form (``hxex info``): a band holds the controls whose tallest
-    bin is at least its lower edge and below its upper one."""
-    if _whole_run(b):
-        return "all controls"
-    if np.isinf(b.high):
-        return f">= {b.low:,.0f}"
-    if b.low <= 0:
-        return f"< {b.high:,.0f}"
-    return f"{b.low:,.0f} to < {b.high:,.0f}"
-
-
-def library_checks(library: ShapeLibrary | None, *, n_bright: int | None = None
-                   ) -> list[Check]:
-    """The checks of the shape library (the dependability record's first, second and fifth
-    entries): the bands behind the null (measured / thin / none / empty), the shared share
-    (measured / assumed) and whether the controls' misfit is a shape or bin-to-bin."""
-    if library is None or not library.bands or library.n_controls == 0:
-        return [Check("shape_bands", EMPTY,
-                      "no shape misfit measured (no usable undeuterated or fully deuterated "
-                      "control with a K = 1 fit): the population test's null carries the "
-                      "counting noise alone, so a spectrum's departure from one population is "
-                      "judged against noise only",
-                      {"n_controls": 0 if library is None else library.n_controls}),
-                Check("shared_share", EMPTY, "", {}), Check("misfit_kind", EMPTY, "", {})]
-    bands = library.bands
-    measured = [b for b in bands if b.state == MEASURED]
-    thin = [b for b in bands if b.state == THIN]
-    none = [b for b in bands if b.state == NONE]
-    sizes = [np.sqrt(sum(b.variances)) for b in measured]
-    main = ""
-    if measured:
-        parts = []
-        for b in measured:
-            k = int(np.argmax(b.variances)) if any(v > 0 for v in b.variances) else -1
-            parts.append(("tilt", "flattened top", "skew", "shoulders")[k] if k >= 0 else "")
-        kinds = {p for p in parts if p}
-        main = (f", mostly a {sorted(kinds)[0]}" if len(kinds) == 1
-                else f", mostly {' and '.join(sorted(kinds))}" if kinds else "")
-    text = (f"shape misfit measured from {library.n_controls} controls in {len(bands)} "
-            f"brightness band{'s' if len(bands) > 1 else ''}"
-            + (f" (misfit {_pct(min(sizes))} to {_pct(max(sizes))} of the envelope{main})"
-               if sizes else ""))
-    state = MEASURED
-    if thin or none:
-        state = THIN if thin else NONE  # thin: some band draws the independent per-bin misfit
-        if len(bands) == 1 and thin:  # every control of the run in one band, short of MIN_BAND
-            text = (f"shape misfit: {bands[0].n} controls found, {MIN_BAND} needed to measure "
-                    "its shape; the population test's simulated spectra carry an independent "
-                    "bin-by-bin misfit of the measured size instead")
-        else:
-            for b in thin:
-                text += (f"; {_band_text(b)}: {b.n} found, {MIN_BAND} needed to measure the "
-                         "shape; the simulated spectra carry an independent bin-by-bin misfit "
-                         "of the measured size instead")
-        for b in none:
-            text += (f"; {_band_text(b)}: {b.n} found, {MIN_TABLE} needed to measure any "
-                     "misfit; spectra take the misfit of the nearest band that has one")
-    checks = [Check("shape_bands", state, text if state != MEASURED else "",
-                    {"bands": [{"low": b.low, "high": None if np.isinf(b.high) else b.high,
-                                "n": b.n, "state": b.state,
-                                "misfit_sd": float(np.sqrt(sum(b.variances)))} for b in bands],
-                     "n_controls": library.n_controls})]
-    with_share = [b for b in measured if np.isfinite(b.shared)]
-    if not measured:
-        checks.append(Check("shared_share", EMPTY, "", {}))
-    elif with_share:
-        lo, hi = min(b.shared for b in with_share), max(b.shared for b in with_share)
-        assumed = [b for b in measured if not np.isfinite(b.shared)]
-        text = (f"replicates share {lo:.2f}" + (f" to {hi:.2f}" if hi > lo + 0.005 else "")
-                + f" of the misfit (from {min(b.n_replicated for b in with_share)} to "
-                f"{max(b.n_replicated for b in with_share)} control ions with replicates per "
-                "band)")
-        for b in assumed:
-            text += (f"; {_band_text(b)}: {b.n_replicated} ions with replicates found, "
-                     f"{MIN_REPLICATED} needed to measure how much of the misfit replicates "
-                     "share; every draw is taken as shared (the cautious side for sets)")
-        checks.append(Check("shared_share", MEASURED if not assumed else THIN,
-                            text if assumed else "",
-                            {"shared": [_num(b.shared) for b in measured],
-                             "n_replicated": [b.n_replicated for b in measured]}))
-    else:
-        checks.append(Check("shared_share", NONE,
-                            f"the share of the misfit replicates have in common is not measured "
-                            f"(fewer than {MIN_REPLICATED} control ions with replicates in any "
-                            "band): the population test (set) draws every spectrum's misfit "
-                            "shared, the cautious side",
-                            {"n_replicated": [b.n_replicated for b in measured]}))
-    per_bin = [b for b in measured if b.per_bin]
-    if not measured:
-        checks.append(Check("misfit_kind", EMPTY, "", {}))
-    elif per_bin:
-        lag = float(np.nanmedian([b.lag1_real for b in per_bin]))
-        checks.append(Check("misfit_kind", "per_bin",
-                            f"the controls' misfit is bin-to-bin, not a shape (lag-1 "
-                            f"correlation {lag:+.2f} in "
-                            + (f"{len(per_bin)} of {len(measured)} bands"
-                               if len(per_bin) < len(measured) else "every band")
-                            + "): the null's per-bin term carries it",
-                            {"lag1_real": [_num(b.lag1_real) for b in measured],
-                             "lag1_draw": [_num(b.lag1_draw) for b in measured]}))
-    else:
-        checks.append(Check("misfit_kind", "smooth", "",
-                            {"lag1_real": [_num(b.lag1_real) for b in measured],
-                             "lag1_draw": [_num(b.lag1_draw) for b in measured]}))
-    return checks
-
-
-def noise_checks(curve) -> list[Check]:
-    """The checks of the noise curve itself (:class:`hxex.noise.ControlsNoise`): the
-    proportional term (measured per file from the scan halves / from the controls' leftover /
-    the ``c = 0`` fallback) and the files without a curve of their own."""
-    checks = []
-    files, unmeasured = curve.by_file, curve.unmeasured
-    presummed = bool(curve.n_controls) or not files
-    if files and not presummed:
-        checks.append(Check("proportional_noise", "files", "",
-                            {"c_median": float(np.median([np.sqrt(max(f.c2, 0.0))
-                                                          for f in files]))}))
-    elif np.isfinite(curve.c2):
-        checks.append(Check("proportional_noise", "controls",
-                            f"proportional noise {_pct(np.sqrt(curve.c2))} from "
-                            f"{curve.c2_groups} group{'s' if curve.c2_groups != 1 else ''} of "
-                            "bright control bins (this format has no scans to measure it "
-                            "from)" + (" for the spectra not from a scan file" if files else ""),
-                            {"c": float(np.sqrt(curve.c2)),
-                             "c_se": _num(curve.c2_se / (2.0 * np.sqrt(curve.c2))
-                                          if np.isfinite(curve.c2_se) and curve.c2 > 0
-                                          else float("nan")),
-                             "n_groups": curve.c2_groups}))
-    else:
-        checks.append(Check("proportional_noise", "fallback",
-                            "proportional noise not measurable in this run (no scans, and no "
-                            "group of control bins bright enough): the fit's errors carry the "
-                            "floor and counting terms only (c = 0)"
-                            + (" for the spectra not from a scan file" if files else ""),
-                            {"c": 0.0, "n_groups": 0}))
-    if unmeasured:
-        checks.append(Check("file_curves", THIN,
-                            f"{len(unmeasured)} scan file{'s' if len(unmeasured) > 1 else ''} "
-                            "without a curve of their own (too few spectra or bins): their "
-                            "spectra take the run's median curve",
-                            {"unmeasured": [name for name, _ in unmeasured]}))
-    else:
-        checks.append(Check("file_curves", MEASURED, "", {"n_files": len(files)}))
-    return checks
-
-
-def controls_two_check(two: Mapping[str, int], total: Mapping[str, int]) -> Check:
-    """The sixth check: the share of control sets (by role) the population test (set) reads at
-    two populations or more after the 0.5 D rule; ``raised`` above :data:`TWO_RAISED` in
-    either role (the measured misfit may then carry real populations or another species);
-    ``not_assessed`` when no control set was tested."""
-    words = {"undeut": "undeuterated", "fulldeut": "fully deuterated"}
-    rates = {r: two.get(r, 0) / total[r] for r in total if total.get(r)}
-    if not rates:
-        return Check("control_sets", "not_assessed", "",
-                     {"two": dict(two), "total": dict(total)})
-    raised = {r: v for r, v in rates.items() if v > TWO_RAISED}
-    numbers = {"two": dict(two), "total": dict(total),
-               "rate": {r: float(v) for r, v in rates.items()}}
-    if not raised:
-        return Check("control_sets", "ok", "", numbers)
-    text = ("; ".join(f"{_pct(v)} of {words.get(r, r)} control sets read two populations "
-                      f"({two[r]} of {total[r]})" for r, v in raised.items())
-            + " (expected 1 to 2 %): the measured misfit may include real populations or "
-            "another species, so the population test is less strict than it should be")
-    return Check("control_sets", "raised", text, numbers)
-
-
-def dependability(curve, library: ShapeLibrary | None) -> tuple[Check, ...]:
-    """The dependability record of a run's noise and misfit from the measurements alone (the
-    sixth check, the control sets, is added once the population test exists:
-    :func:`controls_two_check`)."""
-    checks = library_checks(library)
-    checks[1:1] = noise_checks(curve)
-    return tuple(checks)
-
-
-def dependability_lines(checks: Sequence[Check]) -> list[str]:
-    """The sentences of a record that name something that stood in or looks off (the plain
-    states say nothing), for ``hxex info`` and the window."""
-    return [c.text for c in checks if c.text]
-
-
-def flagged_states(checks: Sequence[Check]) -> list[str]:
-    """The states of ``checks`` the flags dictionary explains (:data:`FLAG_STATES`)."""
-    out = []
-    for c in checks:
-        if c.name == "proportional_noise" and c.state == "fallback":
-            out.append("proportional_noise_fallback")
-        if c.name == "control_sets" and c.state == "raised":
-            out.append("controls_two_raised")
-    return out

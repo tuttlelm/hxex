@@ -12811,3 +12811,16 @@ CSVs or mzML if wanted.
     moved (the run finishes). reuse.py is outside the engine fingerprint: no bundle fits again.
     Tests in tests/test_file_noise.py (both failed before: the stored misfit in the update's
     results; the merge error), with a two-sample scan-file fixture.
+
+471. **The dependability record's wording out of the engine** (owner, 2026-12-09; design note
+    in the private plans folder, `shape_library_gate.md`, decision 4). The record of item 461
+    (`Check`, `library_checks`, `noise_checks`, `controls_two_check`, `dependability`,
+    `dependability_lines`, `flagged_states`, `band_edges`, `FLAG_STATES`, `TWO_RAISED`) moves
+    from `hxex.misfit` into a new module `hxex.dependability`, unchanged. `misfit.py` is one of
+    the engine's files (`hxex._engine.ENGINE`), so every change to the record's sentences used
+    to change the engine fingerprint and make every bundle fit again on its next run; the new
+    module is outside it, so later wording changes (the shape-library gate's "not measured"
+    lines are the next) refit nothing. This move changes `misfit.py`'s bytes once: every bundle
+    fits again once on its next `hxex run`, with the same results. The stored record reads as
+    before (the same keys; `hxex.noise` reads it with `hxex.dependability.Check`). A test in
+    tests/test_misfit.py checks that a change of wording leaves the engine fingerprint as it is.

@@ -324,7 +324,7 @@ def test_a_run_measures_the_curve_once_and_the_bundle_keeps_it(tmp_path):
     states = {c.name: c.state for c in curve.dependability}
     assert states["shape_bands"] == "empty" and states["proportional_noise"] == "fallback"
     from hxex.cli import _noise_checks_text, _shape_text
-    from hxex.misfit import flagged_states
+    from hxex.dependability import flagged_states
 
     assert flagged_states(curve.dependability) == ["proportional_noise_fallback"]
     assert "no shape misfit measured" in _noise_checks_text(res.fit)
@@ -433,7 +433,8 @@ def test_curves_with_unmeasured_values_are_equal_across_instances():
     assert a == b and hash(a) == hash(b) and a == ControlsNoise.from_dict(a.to_dict())
     assert a != ControlsNoise(b1=2.5, onset=float("inf"), n_controls=30, n_series=12)
     # the shape misfit and the dependability record do not change a fit: not compared
-    from hxex.misfit import Check, ShapeLibrary
+    from hxex.dependability import Check
+    from hxex.misfit import ShapeLibrary
 
     c = dataclasses.replace(a, shape=ShapeLibrary((), 0), dependability=(Check("x", "y"),))
     assert c == a and c != dataclasses.replace(a, c2=0.001)

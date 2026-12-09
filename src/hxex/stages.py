@@ -207,7 +207,7 @@ class Stage:
     state: str
     causes: list[str] = field(default_factory=list)
     # what the stage could not measure, or measured as raised, in words (the noise stage's
-    # dependability record, hxex.misfit): shown, never a cause
+    # dependability record, hxex.dependability): shown, never a cause
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -260,7 +260,7 @@ def _wanted(project) -> dict[str, bool]:
 
 def noise_notes(manifest: Mapping) -> list[str]:
     """The sentences of the noise stage's dependability record in ``manifest`` (what it could
-    not measure, or measured as raised; :mod:`hxex.misfit`; none for a plain record or a
+    not measure, or measured as raised; :mod:`hxex.dependability`; none for a plain record or a
     bundle made before it existed)."""
     record = (manifest.get("noise_curve") or {}).get("dependability") or ()
     return [str(c.get("text")) for c in record if isinstance(c, Mapping) and c.get("text")]

@@ -1864,11 +1864,11 @@ def _with_pooled_identities(tables: dict, runs: Mapping) -> dict:
 
 def dependability_warnings(results) -> list[tuple[str, str]]:
     """The states of the runs' noise records that change how the comparisons' p-values and
-    errors should be read (``(run name, sentence)``; :func:`hxex.misfit.flagged_states`): the
+    errors should be read (``(run name, sentence)``; :func:`hxex.dependability.flagged_states`): the
     proportional noise term that could not be measured, and control sets reading two
     populations more often than expected. The window's Analysis page and ``hxex analyse``
     repeat them once."""
-    from ..misfit import flagged_states
+    from ..dependability import flagged_states
 
     runs = getattr(results, "runs", results)
     items = runs.items() if isinstance(runs, Mapping) else [("", runs)]

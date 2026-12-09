@@ -501,7 +501,7 @@ def bundle_noise(picked, meas: Measurements, config: RunConfig, measurement=None
     term ``c`` (:func:`hxex.misfit.presummed_c`), the shape misfit by brightness band the
     population test's null draws (:func:`hxex.misfit.shape_library`, measured beyond the full
     curve) and the dependability record of what was measured and what stood in
-    (:func:`hxex.misfit.dependability`)."""
+    (:func:`hxex.dependability.dependability`)."""
     from .analysis.screening import THRESHOLDS
     from .io.mzml import kinetics_spectra, reduced_files, scan_spectrum_keys
     from .noise import ControlsNoise, controls_noise, file_noise, median_b1
@@ -626,12 +626,13 @@ def _shape_part(curve, picked, meas: Measurements, config: RunConfig, files, mea
     beyond counting (:func:`hxex.misfit.presummed_c`; NaN, the ``c = 0`` fallback, when no
     group of bins is bright enough), (2) the shape misfit by brightness band measured beyond
     the full curve with that ``c`` (:func:`hxex.misfit.shape_library`), what the population
-    test's null draws, and (3) the dependability record (:func:`hxex.misfit.dependability`);
+    test's null draws, and (3) the dependability record (:func:`hxex.dependability.dependability`);
     the sixth check, the control sets, is added at the run's end (:func:`_dependability_part`).
     ``curve`` with them."""
+    from .dependability import dependability
     from .fit import fit_models
     from .fit.measurements import ion_identity
-    from .misfit import dependability, presummed_c, shape_library
+    from .misfit import presummed_c, shape_library
     from .noise import bin_noise
     from .population_test import scaled_prediction
     from .spectra import FULLDEUT
@@ -708,7 +709,7 @@ def _shape_part(curve, picked, meas: Measurements, config: RunConfig, files, mea
 
 
 def _dependability_part(result: RunResult, review=None) -> RunResult:
-    """The sixth check of the dependability record (:func:`hxex.misfit.controls_two_check`):
+    """The sixth check of the dependability record (:func:`hxex.dependability.controls_two_check`):
     the share of control sets the population test (set) reads at two populations or more,
     with the analysis's default filters; ``result`` with it in its noise curve's record (as
     it is without the test or the curve)."""
@@ -717,7 +718,7 @@ def _dependability_part(result: RunResult, review=None) -> RunResult:
         return result
     from .analysis import SpeciesFilters
     from .analysis.set_test import _tests_and_runs
-    from .misfit import controls_two_check
+    from .dependability import controls_two_check
     from .report.results import Results
 
     try:

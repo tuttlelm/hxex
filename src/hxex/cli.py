@@ -1997,7 +1997,8 @@ def _shape_text(fit) -> str:
     if library is None or not library.bands or not library.n_controls:
         return ("none measured (no usable control with a K = 1 fit): the population test's "
                 "null carries the counting noise alone")
-    from hxex.misfit import MIN_BAND, MIN_TABLE, band_edges
+    from hxex.dependability import band_edges
+    from hxex.misfit import MIN_BAND, MIN_TABLE
 
     parts = []
     for b in library.bands:
@@ -2020,9 +2021,9 @@ def _shape_text(fit) -> str:
 
 def _noise_checks_text(fit) -> str:
     """What the noise stage could not measure, or measured as raised (``hxex info``): the
-    dependability record's sentences (:func:`hxex.misfit.dependability_lines`); empty when
+    dependability record's sentences (:func:`hxex.dependability.dependability_lines`); empty when
     everything was measured and looks as expected."""
-    from .misfit import dependability_lines
+    from .dependability import dependability_lines
 
     curve = fit.noise_curve
     if curve is None or not curve.dependability:

@@ -164,7 +164,7 @@ draws: `n_controls` and `bands`, each with `low`, `high` (null: no upper limit),
 `n_replicated`, `mean` and `variances` (the three Legendre components: tilt, flattened top,
 skew), `shared`, `perbin_sd`, `perbin_shared`, `excess_sd`, `lag1_real`, `lag1_draw`;
 `hxex.misfit.ShapeLibrary`) and `dependability` (one entry per check of what the noise stage
-measured and what stood in: `name`, `state`, `text`, `numbers`; `hxex.misfit.Check`). The
+measured and what stood in: `name`, `state`, `text`, `numbers`; `hxex.dependability.Check`). The
 `model_error` and `model_error_at` keys of records written before 2026-12-07 are not read
 (such fits were made by other fitting code and are fitted again on the next run);
 `hxex.noise.ControlsNoise`),
