@@ -1105,12 +1105,20 @@ class ListEditor(QWidget):
         self.browse = QPushButton("Browse for the selected cell…")
         self.browse.setToolTip(tip("a file or folder for a cell of a path column"))
         self.browse.clicked.connect(self._browse)
+        # a run is a file, or a Waters .raw folder that hxex converts with msConvert
+        self.browse_folder = None
+        if table.name == "input.runs":
+            self.browse_folder = QPushButton("Choose a Waters .raw folder…")
+            self.browse_folder.setToolTip(tip("a Waters .raw folder for the selected run's path "
+                                              "(converted with msConvert: [input] msconvert)"))
+            self.browse_folder.clicked.connect(lambda: self._browse(folder=True))
         buttons = QHBoxLayout()
         copy = QPushButton("Copy the table")
         copy.setToolTip(tip("every entry, with the column names, as a spreadsheet pastes it"))
         copy.clicked.connect(self.copy_table)
-        for b in (add, self.remove, self.up, self.down, self.browse, copy):
-            buttons.addWidget(b)
+        for b in (add, self.remove, self.up, self.down, self.browse, self.browse_folder, copy):
+            if b is not None:
+                buttons.addWidget(b)
         buttons.addStretch()
         about = QFormLayout()
         for s in table.settings:
@@ -1218,14 +1226,20 @@ class ListEditor(QWidget):
         if self.grid.rowCount() > row + step:
             self.grid.setCurrentCell(row + step, column)
 
-    def _browse(self) -> None:
+    def _browse(self, folder: bool = False) -> None:
         row, column = self.grid.currentRow(), self.grid.currentColumn()
+        as_folder = folder
+        if as_folder:  # a Waters .raw folder: always the run's path
+            column = self.keys.index("path") if "path" in self.keys else -1
         if row < 0 or column < 0 or self.keys[column] not in PATH_KEYS:
             return  # only a column that holds a file (audit of 2026-11-15, B-28)
-        folder = self.owner.path.parent if self.owner.path else None
-        chosen, _ = QFileDialog.getOpenFileName(self, self.keys[column], str(folder or ""))
+        start = self.owner.path.parent if self.owner.path else None
+        if as_folder:
+            chosen = QFileDialog.getExistingDirectory(self, "Waters .raw folder", str(start or ""))
+        else:
+            chosen, _ = QFileDialog.getOpenFileName(self, self.keys[column], str(start or ""))
         if chosen:
-            self.grid.item(row, column).setText(relative(Path(chosen), folder))
+            self.grid.item(row, column).setText(relative(Path(chosen), start))
 
 
 class NamesEditor(QWidget):

@@ -1154,6 +1154,8 @@ def _check_copied_runs(project) -> list[str]:
     for run in inp.runs:
         path = Path(run.path)
         path = path if path.is_absolute() else inp.data_root / path
+        if path.is_dir():  # a Waters .raw folder: the run refuses copies it reads alike
+            continue
         paths = by_sample.setdefault((run.sample, run.fixed), [])
         if path not in paths:  # the same name twice: the read says so
             paths.append(path)
@@ -1299,11 +1301,24 @@ def _check_scan_files(project, index_rows: list | None = None) -> list[str]:
         _say(f"{'precursors':14s} warning: {text}")
     profiles = []
     cut = {"files": [], "no_noise": []}  # what scan_cut would do, as the read decides it
+    converter, to_convert = _check_conversion(project, problems)
     for run in inp.runs:
         path = Path(run.path)
         path = path if path.is_absolute() else inp.data_root / path
+        name = path.name  # the run's own name (a Waters .raw folder keeps it)
+        if inp.format == "mzml" and path.is_file() and path.suffix.lower() == ".raw":
+            continue  # a Thermo .raw file: refused above (_check_conversion)
+        if converter is not None and path in to_convert:
+            _say(f"run {name}: sample {run.sample}, rep {run.rep}, {_run_time_text(run)}; "
+                 "not converted yet (hxex run converts it with msConvert)")
+            continue
+        if converter is not None and path.is_dir() and path.suffix.lower() == ".raw":
+            from .io.msconvert import converted_path
+
+            path = converted_path(converter.folder, path)
         if not path.is_file():
-            problems.append(f"run {path}: no such file")
+            if not (converter is None and path.is_dir() and path.suffix.lower() == ".raw"):
+                problems.append(f"run {path}: no such file")
             continue
         if inp.format == "thermo":
             from .io import ThermoFile
@@ -1322,10 +1337,10 @@ def _check_scan_files(project, index_rows: list | None = None) -> list[str]:
                 cut["files" if inp.scans.scan_cut is True or records_noise(f)
                     else "no_noise"].append(path.name)
             if index_rows is not None and _has_rules(project):
-                index_rows += scan_index_rows(table, path.name, run, targets,
+                index_rows += scan_index_rows(table, name, run, targets,
                                               project=project.project, config=inp.scans)
         none = [target_label(t) for t, n in zip(mine, counts, strict=True) if n == 0]
-        _say(f"run {path.name}: sample {run.sample}, rep {run.rep}, {_run_time_text(run)}, "
+        _say(f"run {name}: sample {run.sample}, rep {run.rep}, {_run_time_text(run)}, "
              f"{len(table)} scans; {len(mine) - len(none)} of {len(mine)} targets have "
              "scans")
         if instrument is not None:
@@ -1348,17 +1363,58 @@ def _check_scan_files(project, index_rows: list | None = None) -> list[str]:
         if len(none) > 10:
             _say(f"  ... and {len(none) - 10} more")
         if not mine:
-            problems.append(f"run {path.name}: no peptide of the table is for sample "
+            problems.append(f"run {name}: no peptide of the table is for sample "
                             f"{run.sample} (a peptide is read from the runs of its sample, or "
                             "from every run when its sample is empty)")
         elif len(none) == len(mine):
-            problems.append(f"run {path.name}: no target has scans")
+            problems.append(f"run {name}: no target has scans")
     if text := reduced_profile_text(profiles, cut=cut, setting=inp.scans.scan_cut):
         _say(f"{'profile':14s} warning: {text}")
     return problems
 
 
+def _check_conversion(project, problems: list[str]):
+    """For an mzml project: the Thermo ``.raw`` files listed (a problem each), and for the
+    Waters ``.raw`` folders the converter and the folders still to convert (a line saying so);
+    ``(None, set())`` when no folder is listed or msConvert is not found (a problem)."""
+    from .config import msconvert_converter, run_path, waters_runs
+    from .io.msconvert import THERMO_REFUSED, MsconvertError, check_names, is_thermo_raw, pending
+
+    inp = project.input
+    if inp.format != "mzml":
+        return None, set()
+    for run in inp.runs:
+        if is_thermo_raw(run_path(project, run)):
+            problems.append(f"run {run_path(project, run)} {THERMO_REFUSED}")
+    raws = waters_runs(project)
+    if not raws:
+        return None, set()
+    converter = msconvert_converter(project)
+    try:
+        check_names(raws)
+        release = converter.release()
+        todo = set(pending(converter, raws))
+    except MsconvertError as exc:
+        problems.append(str(exc))
+        return None, set()
+    how = " (Docker)" if converter.docker else ""
+    _say(f"{'converted':14s} {len(raws)} Waters .raw folder{'s' if len(raws) != 1 else ''} with "
+         f"msConvert {release}{how} into {converter.folder}: "
+         + (f"{len(todo)} still to convert (hxex run converts them)" if todo
+            else "every one up to date"))
+    return converter, todo
+
+
 _ROLE_NAMES = {"undeut": "undeuterated", "fulldeut": "fully deuterated"}
+
+
+def _converted_info(block: dict) -> str:
+    """``hxex info``'s line on the Waters ``.raw`` folders read through mzML converted by
+    msConvert (the read record's ``converted`` block, :mod:`hxex.io.msconvert`)."""
+    n = len(block.get("files") or {})
+    return (f"{n} Waters .raw folder{'s' if n != 1 else ''} read through mzML converted with "
+            f"msConvert {block.get('release', '(release unknown)')}"
+            + (" (Docker)" if block.get("docker") else "") + f" in {block.get('folder')}")
 
 
 def _run_time_text(run) -> str:
@@ -2211,6 +2267,8 @@ def cmd_info(args) -> int:
             *([("noise checks", _noise_checks_text(fit))] if _noise_checks_text(fit) else []),
             ("times", "seconds" if source.get("time_scale", "seconds") == "seconds"
              else "order: the times only order the points"),
+            *([("converted", _converted_info(source["converted"]))]
+              if (source or {}).get("converted") else []),
             *([("profile", _reduced_profile_info(source))]
               if _reduced_profile_info(source) else []),
             *([("cut response", _cut_response_info(source))]

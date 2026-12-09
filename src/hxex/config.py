@@ -54,6 +54,7 @@ from . import presets
 from .controls import AUTO as AUTO_CONTROLS
 from .hooks import CancelHook, ProgressHook
 from .io.errors import ReadError
+from .io.msconvert import CONVERTED_DEFAULT, DOCKER
 from .io.mzml import MzmlConfig, MzmlRun, MzmlTarget, _run_file_name, number_replicates
 from .io.times import TIME_SCALES, parse_time
 from .pipeline import RunConfig
@@ -460,7 +461,9 @@ class InputSettings:
       file), ``parents`` (read each peptide itself), ``target`` (how the peptides' scans are
       chosen), ``fragments`` (fragment targets), ``scans`` (how scans become spectra,
       :class:`MzmlConfig`), ``data_root`` (relative run paths start here) and ``thermo_dir``
-      (Thermo's DLLs).
+      (Thermo's DLLs). mzml: ``msconvert`` (the program that converts Waters ``.raw`` folders
+      the runs list, ``"docker"``, or None for ``msconvert`` on the program path) and
+      ``converted`` (where their mzML files go; :mod:`hxex.io.msconvert`).
     - Every format: ``record_paths`` (``'path'``, ``'relative'`` or ``'name'``: how file paths
       are recorded), ``retention_times`` (a table of retention times, minutes), ``spectra``
       (take the raw spectra stored by an earlier run, a bundle or a spectra file, instead of
@@ -491,6 +494,9 @@ class InputSettings:
     scans: MzmlConfig = MzmlConfig()  # noqa: RUF009
     data_root: Path | None = None
     thermo_dir: Path | None = None
+    # mzml: Waters .raw folders in the runs, converted with msConvert (hxex.io.msconvert)
+    msconvert: str | None = None
+    converted: Path | None = None
     # every format: a table of retention times (minutes)
     retention_times: Path | None = None
     # a peptide's (every ion of it) or one ion's own retention window in one file (scan
@@ -815,7 +821,7 @@ def _read_settings(data: Mapping, base: Path, stored: bool = False) -> InputSett
                            "files)")
     if fmt in FOLDER_FORMATS:
         extra = set(data) & {"runs", "parents", "target", "fragments", "scans", "data_root",
-                             "thermo_dir", "rt_elution_windows"}
+                             "thermo_dir", "rt_elution_windows", "msconvert", "converted"}
         if extra:
             raise ProjectError(f"input key(s) {', '.join(sorted(extra))} are for mzml and "
                                f"thermo, not {fmt}")
@@ -843,6 +849,13 @@ def _read_settings(data: Mapping, base: Path, stored: bool = False) -> InputSett
                            "(the runs give the samples and times)")
     if "peptides" not in data and not stored:
         raise ProjectError("input.peptides (a peptide table, CSV) is needed for mzml and thermo")
+    if fmt != "mzml" and (extra := sorted(set(data) & {"msconvert", "converted"})):
+        raise ProjectError(f"input key(s) {', '.join(extra)} are for mzml (Waters .raw folders "
+                           f"converted with msConvert), not {fmt}")
+    msconvert = _none(data.get("msconvert"))
+    if msconvert is not None and (not isinstance(msconvert, str) or not msconvert.strip()):
+        raise ProjectError(f"[input] msconvert = {toml_value(msconvert)}: expected the full path "
+                           "of the msconvert program, or the word \"docker\"")
     _record_paths(data, ("path", "relative", "name"), fmt)
     runs = _items(data.get("runs"))
     if not isinstance(runs, list) or (not runs and not stored):
@@ -928,6 +941,12 @@ def _read_settings(data: Mapping, base: Path, stored: bool = False) -> InputSett
         time_scale=_time_scale(data),
         data_root=_path(base, data.get("data_root", "."), "input.data_root"),
         thermo_dir=_path(base, data.get("thermo_dir"), "input.thermo_dir"),
+        # a bare program name is looked for on the program path, a path from the project's folder
+        msconvert=(None if msconvert is None
+                   else msconvert if msconvert == DOCKER or not set(msconvert) & set("/\\")
+                   else str(_path(base, msconvert, "input.msconvert"))),
+        converted=(_path(base, data.get("converted", CONVERTED_DEFAULT), "input.converted")
+                   if fmt == "mzml" else None),
         retention_times=_path(base, data.get("retention_times"), "input.retention_times"),
         rt_elution_windows=_path(base, data.get("rt_elution_windows"),
                                  "input.rt_elution_windows"),
@@ -1938,11 +1957,55 @@ def _read_input(project: Project, *, progress=None, cancel=None, again=None) -> 
     if inp.format == "mzml":
         from .io import read_mzml
 
-        return read_mzml(list(inp.runs), targets, again=again, **common)
+        converter, raws = msconvert_converter(project), waters_runs(project)
+        if not raws:
+            return read_mzml(list(inp.runs), targets, again=again, **common)
+        from .io.msconvert import convert, record
+
+        made = convert(converter, raws, cancel=cancel)
+        spectra = read_mzml(list(inp.runs), targets, again=again, converted=made, **common)
+        # each converted run's path as the record has it, with its mzML
+        files = {str(rec["path"]): made[run_path(project, r)]
+                 for r, rec in zip(inp.runs, spectra.source["runs"], strict=True)
+                 if run_path(project, r) in made}
+        block = record(converter, files)
+        if inp.record_paths != "path":  # where the data live stays out of the record
+            block["folder"] = Path(block["folder"]).name
+        return replace(spectra, source={**(spectra.source or {}), "converted": block})
     from .io import read_thermo
 
     return read_thermo(list(inp.runs), targets, thermo_dir=inp.thermo_dir, again=again,
                        **common)
+
+
+def run_path(project: Project, run) -> Path:
+    """Where a run's file (or Waters ``.raw`` folder) is: its path, from ``data_root`` when
+    relative."""
+    p = Path(run.path)
+    root = project.input.data_root
+    return p if p.is_absolute() or root is None else root / p
+
+
+def waters_runs(project: Project) -> list[Path]:
+    """The Waters ``.raw`` folders the runs of an mzml project list (each once)."""
+    from .io.msconvert import is_waters_raw
+
+    if project.input is None or project.input.format != "mzml":
+        return []
+    return list(dict.fromkeys(p for p in (run_path(project, r) for r in project.input.runs)
+                              if is_waters_raw(p)))
+
+
+def msconvert_converter(project: Project):
+    """How an mzml project converts its Waters ``.raw`` folders
+    (:class:`hxex.io.msconvert.Converter`): ``[input] msconvert``, ``converted``, and the
+    options, which keep the fragment scans when the project reads fragment ions."""
+    from .io.msconvert import Converter, options
+
+    inp = project.input
+    base = project.path.resolve().parent if project.path is not None else Path.cwd()
+    return Converter(program=inp.msconvert, folder=Path(inp.converted or base / CONVERTED_DEFAULT),
+                     options=options(bool(inp.fragments)))
 
 
 # --- the template -------------------------------------------------------------------------------
@@ -2575,7 +2638,12 @@ def template(fmt: str = "specexport", project: str = "my_project") -> str:
     if fmt in SCAN_FORMATS:
         scans = "\n".join(_toml_table("input.scans", MzmlConfig().to_dict(), cls=MzmlConfig))
         thermo = ('\n# thermo_dir = "/path/to/ThermoRawFileParser"   # Thermo\'s DLLs, or set '
-                  'HXEX_THERMO_DIR' if fmt == "thermo" else "")
+                  'HXEX_THERMO_DIR' if fmt == "thermo" else
+                  '\n# msconvert = "/path/to/msconvert"  # Waters .raw folders in the runs: the '
+                  'full path of\n#                                # ProteoWizard\'s msconvert '
+                  '(installed separately), or "docker"\n#                                # '
+                  '(just the word: needs Docker on this computer)'
+                  '\n# converted = "converted_mzml"   # where their mzML files go')
         input_text = _SCAN_TEMPLATE.format(fmt=fmt, scans=scans, thermo=thermo,
                                            ext="raw" if fmt == "thermo" else "mzML")
     else:
@@ -2884,6 +2952,10 @@ def _input_record(inp: InputSettings, mode: str) -> dict[str, Any]:
         data.update(
             peptides=_recorded(inp.peptides, mode), data_root=_recorded(root, mode),
             thermo_dir=_recorded(inp.thermo_dir, mode), parents=inp.parents,
+            msconvert=(inp.msconvert if inp.msconvert in (None, DOCKER)
+                       or not set(inp.msconvert) & set("/\\")
+                       else _recorded(Path(inp.msconvert), mode)),
+            converted=_recorded(inp.converted, mode),
             rt_elution_windows=_recorded(inp.rt_elution_windows, mode),
             target=_toml_ready(inp.target), scans=inp.scans.to_dict(), runs=runs,
             fragments=[_toml_ready({f.name: getattr(frag, f.name) for f in fields(frag)})

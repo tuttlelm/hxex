@@ -145,10 +145,13 @@ class TraceReader:
     """Reads retention traces from the scan files of one read record, keeping each file it
     opened (and its scan table) for the next spectrum. ``data_root`` is the project's (relative
     recorded paths start there); ``directory``, when given, holds the files by name (data that
-    has moved); ``thermo_dir`` is Thermo's assemblies (Thermo raw files only)."""
+    has moved); ``thermo_dir`` is Thermo's assemblies (Thermo raw files only); ``converted``
+    is where the mzML of Waters ``.raw`` folders are (the project's ``[input] converted``; else
+    the record's, :mod:`hxex.io.msconvert`)."""
 
     def __init__(self, source: Mapping, *, data_root: str | Path | None = None,
-                 directory: str | Path | None = None, thermo_dir: str | Path | None = None):
+                 directory: str | Path | None = None, thermo_dir: str | Path | None = None,
+                 converted: str | Path | None = None):
         if not readable(source):
             raise ValueError("retention traces need spectra read from mzML or Thermo raw files")
         self.source = source
@@ -165,6 +168,7 @@ class TraceReader:
         self.data_root = None if data_root is None else Path(data_root)
         self.directory = None if directory is None else Path(directory)
         self.thermo_dir = thermo_dir
+        self.converted = converted
         if source.get("reader") == "thermo":
             # Thermo's assemblies loaded here, in the thread that makes the reader (the
             # window's): .NET must have been started on a thread that stays attached to it.
@@ -190,7 +194,10 @@ class TraceReader:
         if self.directory is not None:
             known = (self.source.get("files") or [None] * len(self.runs))[run_i] or {}
             return self.directory / (known.get("name") or _run_file_name(run.path))
-        p = Path(run.path)
+        from .msconvert import recorded_mzml
+
+        mzml = recorded_mzml(self.source, str(run.path), self.converted)
+        p = Path(run.path) if mzml is None else mzml  # a Waters .raw folder: its mzML
         if not p.is_absolute() and self.data_root is not None:
             p = self.data_root / p
         return p

@@ -2833,6 +2833,34 @@ Planned, not built:
     - Separate from the per-row precursor m/z of targeted runs (which scans a row takes); this
       judges what else is in those scans.
 
+47. **Waters `.raw` folders converted by *hxex* with msConvert** (owner, 2026-12-09: decided,
+    being built). Waters `.raw` input was tabled (HISTORY 76); msConvert's mzML with the drift
+    bins is the route that works (HISTORY 295 and after). ProteoWizard's Linux .NET build reads
+    Waters files natively (checked 2026-12-09). Rather than a Waters reader of its own (which
+    would need each user's Waters SDK and licence key, as Thermo's does), *hxex* runs the user's
+    msConvert. Decisions:
+    1. `[[input.runs]]` with `format = "mzml"` may list Waters `.raw` folders; *hxex* converts
+       each once and reads the mzML. The record, ids, the peptide table's `run` column and the
+       elution-window table keep naming the `.raw` folder; the record also names the mzML and
+       the msConvert release.
+    2. `[input] msconvert`: the program (unset: `msconvert` on the program path), or `"docker"`
+       for ProteoWizard's Docker image (Windows msConvert under Wine; the macOS route, tested on
+       Linux only). No msConvert found while a `.raw` folder is listed: `hxex check` and
+       `hxex run` refuse, naming the setting.
+    3. `[input] converted` (default `converted_mzml` beside the project file): where the mzML
+       files go, kept between runs. A file is converted again when its `.raw` folder changed
+       (the names, sizes, and times of its files), or the msConvert release or options did. Not
+       in the bundle (runs replace it), not beside the `.raw` folders (may be read-only).
+    4. Options set by *hxex*: `--mzML --64 --zlib --ignoreCalibrationScans
+       --combineIonMobilitySpectra`, plus `--filter "msLevel 1"` when the project has no
+       `[[input.fragments]]`. No lock-mass filter (*hxex* measures each file's m/z offset), no
+       setting for other options in this version.
+    5. Waters folders only: a Thermo `.raw` file under `format = "mzml"` is refused, naming
+       `format = "thermo"` and ThermoRawFileParser `-p -N` (msConvert writes no per-scan noise,
+       which the per-scan cut fit and the per-file noise floor need).
+    6. Conversions run in parallel (as many as the read uses), with progress and Stop;
+       `hxex check` says how many folders still need converting, without converting them.
+
 ## Risks and open decisions
 
 - **Back-exchange correction of fragment ions.** Fragment series are not corrected for now

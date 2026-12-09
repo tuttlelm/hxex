@@ -87,6 +87,8 @@ What to read. Which keys apply depends on the format (the Formats column): folde
 | `scans` | table | (table) | scan | how scans become spectra: the [input.scans] table (below) |
 | `data_root` | path | `"."` | scan | relative run paths are taken from here |
 | `thermo_dir` | path | unset | thermo | the folder of Thermo's RawFileReader DLLs (else the HXEX_THERMO_DIR environment variable) |
+| `msconvert` | text | unset | mzml | for Waters .raw folders in the runs: the full path of the msconvert program, or "docker" to use ProteoWizard's Docker image (downloaded if not already; requires Docker). Left out, hxex runs msconvert from the system PATH |
+| `converted` | path | `"converted_mzml"` | mzml | where the mzML files converted from Waters .raw folders go (kept, and converted again only when a folder or msConvert changed) |
 | `retention_times` | path | unset | all | a table of retention times in minutes (columns rt and sample, start_seq, end_seq, peptide, charge) |
 | `rt_elution_windows` | path | unset | all | scan formats: a table of retention windows edited by hand, per sample and file (columns sample, file, peptide, ion, rt_start, rt_end, and drift_start, drift_end for ion-mobility files; minutes and milliseconds). A row names a peptide (its range and sequence: every ion of it in that file, its charge states and fragments alike) or one ion (as the spectrum ids name it: that ion only, for interference at its m/z; with the peptide as well, that peptide's ion only); it replaces the window in that file only (no peak search). The window's elution tab writes it |
 | `spectra` | path | unset | all | take the raw spectra stored by an earlier run (a bundle or a spectra file) instead of reading the input |
@@ -119,7 +121,7 @@ Scan formats: one table per file. A file with a time is one time point, a file w
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `path` | text or path | required | the file (relative paths from data_root) |
+| `path` | text or path | required | the file, or a Waters .raw folder (mzml: converted with msConvert); relative paths from data_root |
 | `sample` | text | required | the sample the file belongs to |
 | `rep` | integer | `1` | replicate number (1 or more); left out, the runs of one sample at one time or control role are numbered in the order listed |
 | `time` | number | unset | labelling time of the whole file (s, or text with a unit: "60 s", "5 min"); leave it out when each scan has its own time (kinetics) |

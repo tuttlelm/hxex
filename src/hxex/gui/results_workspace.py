@@ -816,7 +816,7 @@ class ResultsWorkspace(QWidget):
         if self._trace_reader is not None and self._trace_reader[0] is source:
             return self._trace_reader[1]
         self._drop_reader()
-        data_root, thermo_dir = None, None
+        data_root, thermo_dir, converted = None, None, None
         path = getattr(self, "results_path", None)
         if path is not None and Path(path).suffix == ".toml":
             state = self._project_state(Path(path))
@@ -824,12 +824,12 @@ class ResultsWorkspace(QWidget):
             if inp is None:  # the project file does not load: its folder then
                 log.info("retention traces: %s (%s)", path, state.problem)
             else:
-                data_root, thermo_dir = inp.data_root, inp.thermo_dir
+                data_root, thermo_dir, converted = inp.data_root, inp.thermo_dir, inp.converted
             data_root = data_root or Path(path).parent
         elif path is not None:
             data_root = Path(path).parent
         reader = TraceReader(self.results.settings.spectra_source, data_root=data_root,
-                             thermo_dir=thermo_dir)
+                             thermo_dir=thermo_dir, converted=converted)
         self._trace_reader = (source, reader)
         return reader
 

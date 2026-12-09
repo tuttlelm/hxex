@@ -776,27 +776,67 @@ centroided scans are merged peak by peak. Profile data is recommended: when conv
 files to mzML with ThermoRawFileParser, keep profile data (`-p`) and use zlib rather than
 numpress compression (numpress is refused).
 
-Waters `.raw` folders are converted with ProteoWizard's msConvert, for example:
+### Waters `.raw` folders
+
+*hxex* reads Waters data as mzML, made by ProteoWizard's msConvert. You can list the `.raw`
+folders themselves in `[[input.runs]]` (with `format = "mzml"`), and *hxex* converts each one
+with msConvert the first time it reads it:
+
+```toml
+[input]
+format = "mzml"
+peptides = "peptides.csv"
+# msconvert = "C:/Program Files/ProteoWizard/msconvert.exe"   # if it is not found by itself
+
+[[input.runs]]
+path = "WT_1min_01.raw"
+sample = "WT"
+time = "1 min"
+```
+
+- The mzML files go into the folder `converted_mzml` beside the project file (`[input]
+  converted` names another). They are kept: the next run converts a folder again only when
+  something in it changed, or msConvert or the options did. `hxex check` says how many folders
+  still need converting.
+- The runs keep their own names: spectrum ids, the peptide table's `run` column, and the
+  elution-window table name `WT_1min_01.raw`, not the mzML.
+- *hxex* chooses msConvert's options itself (below). `hxex info` names the msConvert version used.
+- Only Waters folders are converted. A Thermo `.raw` file is read with `format = "thermo"`
+  (see [Thermo raw files](#thermo-raw-files)); converted by msConvert it would lose the noise
+  each scan records, so *hxex* refuses it.
+
+msConvert comes with ProteoWizard ([download page](https://www.proteowizard.org/download.html)),
+which is installed on the computer separately from *hxex* (not in its Python environment):
+
+- **Windows:** the Windows installer. Set `[input] msconvert` to the full path of the
+  `msconvert.exe` it installed, for example `"C:/Program Files/ProteoWizard/msconvert.exe"`.
+  (Left out, *hxex* runs `msconvert` from the system PATH.)
+- **Linux:** "Linux .NET 64-bit", which reads Waters files with nothing else to install. Unpack
+  it anywhere and set `[input] msconvert` to the `msconvert` program in it.
+- **macOS:** there is no ProteoWizard for macOS. Install Docker Desktop and set
+  `msconvert = "docker"` (just the word): *hxex* then runs msConvert in ProteoWizard's Docker
+  image ([instructions](https://hub.docker.com/r/proteowizard/pwiz-skyline-i-agree-to-the-vendor-licenses)),
+  which Docker downloads the first time (several GB). This route was tested on Linux only; on
+  Macs with Apple chips the image runs under emulation and may be slow or fail.
+
+Every route asks you to accept the instrument makers' licence terms; Waters' allow
+non-commercial use only.
+
+You can also convert the folders yourself and list the mzML files. The options *hxex* uses are:
 
 ```
 msconvert RUN.raw --mzML --64 --zlib --ignoreCalibrationScans --combineIonMobilitySpectra --filter "msLevel 1"
 ```
 
-msConvert is installed with ProteoWizard ([download page](https://www.proteowizard.org/download.html)).
-On Windows, choose the Windows installer. On Linux, choose "Linux .NET 64-bit": it reads Waters
-files with nothing else to install, and takes the same options. On macOS, use ProteoWizard's
-Docker image, which runs the Windows msConvert ([instructions](https://hub.docker.com/r/proteowizard/pwiz-skyline-i-agree-to-the-vendor-licenses));
-give the same options after `wine msconvert`. Every route asks you to accept the instrument
-makers' licence terms; Waters' allow non-commercial use only.
-
 `--ignoreCalibrationScans` leaves out the lockspray scans, and `msLevel 1` the high-energy scans
-of MSe. Data acquired with ion mobility (HDMS, HDMSe) needs `--combineIonMobilitySpectra`, which
-writes each scan with its drift-time bins together; *hxex* then keeps each peptide's own
-drift-time range (see [Ion mobility: each peptide's drift time](#ion-mobility-each-peptides-drift-time)).
-Files whose m/z the acquisition did not correct with the lockspray need no correction at
-conversion: *hxex* measures each file's offset itself (see [Each file's m/z offset](#each-files-mz-offset)).
-On a Q-TOF dataset, msConvert's `lockmassRefiner` filter left the files' offsets scattered
-over about 18 ppm, so it is better left out.
+of MSe (*hxex* leaves `msLevel 1` out when the project reads fragment ions). Data acquired with
+ion mobility (HDMS, HDMSe) needs `--combineIonMobilitySpectra`, which writes each scan with its
+drift-time bins together; *hxex* then keeps each peptide's own drift-time range (see
+[Ion mobility: each peptide's drift time](#ion-mobility-each-peptides-drift-time)). Files whose
+m/z the acquisition did not correct with the lockspray need no correction at conversion: *hxex*
+measures each file's offset itself (see [Each file's m/z offset](#each-files-mz-offset)). On a
+Q-TOF dataset, msConvert's `lockmassRefiner` filter left the files' offsets scattered over about
+18 ppm, so it is better left out.
 
 ### Fragment ions
 

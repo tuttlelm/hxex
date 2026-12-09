@@ -301,6 +301,12 @@ def test_browse_for_the_selected_cell_of_a_list_of_tables(qtbot, tmp_path, monke
     (args, _kw), = asked.calls
     assert args[1] == "path" and args[2] == str(tmp_path)
     assert _data(path)["input"]["runs"][0]["path"] == "data/new.mzML"
+    # a Waters .raw folder (converted with msConvert), whichever cell is selected
+    folder = _ask(monkeypatch, "getExistingDirectory", tmp_path / "data" / "RUN.raw")
+    grid.setCurrentCell(0, keys.index("sample"))
+    ed.list_editor.browse_folder.click()
+    assert len(folder.calls) == 1
+    assert _data(path)["input"]["runs"][0]["path"] == "data/RUN.raw"
 
 
 def test_the_names_editors_browse_chooses_a_fasta_file(qtbot, editor, project, monkeypatch):

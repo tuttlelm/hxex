@@ -12855,3 +12855,40 @@ CSVs or mzML if wanted.
     a run with the simulated test). The words live outside the engine (item 471): no bundle
     fits again. Tests in tests/test_file_noise.py, tests/test_noise_controls.py, tests/test_stages.py;
     guide noise-model.md, BUNDLE.md, flags.md regenerated.
+
+473. **Waters `.raw` folders converted by *hxex* with msConvert (owner, 2026-12-09; PLAN Next
+    steps 47).** A collaborator's Waters reader folder (old 32-bit MassLynxRaw.dll, rawreader /
+    CDCReader command-line tools, Excel macros) gave nothing new: Windows-only programs writing
+    summed spectra as text, closed by the owner. ProteoWizard's Linux .NET build (no Docker,
+    no Wine) reads Waters files with Waters' own native library inside it. *hxex* does not take up that
+    library (it is licensed to ProteoWizard only; a reader of our own would need each user's
+    Waters SDK and key, as Thermo's does) but runs the user's msConvert:
+    - `[[input.runs]]` with `format = "mzml"` may list Waters `.raw` folders. Each is converted
+      once into `[input] converted` (default `converted_mzml` beside the project file) and read
+      through the mzML; a small record beside each file (`NAME.mzML.hxex.json`: the folder's
+      file names, sizes and times, msConvert's release, the options) converts it again only
+      when one of them changes. `[input] msconvert` names the program (unset: `msconvert` on the
+      program path; a bare name is looked for there) or `"docker"` (ProteoWizard's image, the
+      macOS route; the folder and the output are mounted, the file moved into place by *hxex*,
+      so a file Docker's root wrote can still be replaced). Conversions run in parallel (as
+      many as the read uses), one log line each, Stop kills them (`docker kill` for the image).
+    - Options are *hxex*'s: `--mzML --64 --zlib --ignoreCalibrationScans
+      --combineIonMobilitySpectra`, plus `--filter "msLevel 1"` without `[[input.fragments]]`.
+    - The runs keep their own names: spectrum ids now take the run's file name, not the opened
+      file's (the same for every existing read), so a folder's ids, the peptide table's `run`
+      column and the elution-window table name `RUN.raw`. The read record gains `converted`
+      (folder, release, Docker or not, options, each run's mzML); the repeat read, the elution
+      tab's trace reader and `hxex info` (a `converted` line) follow it.
+    - A changed folder, or a conversion out of date, is a changed data file for the stored-read
+      check (item 397): `hxex run` converts and reads that file again only. `msconvert` and
+      `converted` are not part of the read plan.
+    - `hxex check`: a `converted` line (how many folders, the release, how many still to
+      convert, without converting), a problem when msConvert is not found, and a Thermo `.raw`
+      file under `format = "mzml"` refused (msConvert writes no per-scan noise, which the
+      per-scan cut fit and the per-file noise floor need: `format = "thermo"` or
+      ThermoRawFileParser `-p -N`).
+    - The window's run list has a "Choose a Waters .raw folder…" button beside Browse.
+    Checks: tests/test_msconvert.py (a stand-in msconvert script; the Docker route with a
+    stand-in docker); a real-data check with both msConvert routes is in the private notes
+    (Waters' licence forbids publishing tests of its reader). Not tested: macOS, rootful
+    Docker.

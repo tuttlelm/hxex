@@ -848,7 +848,7 @@ class MainWindow(QMainWindow):
         if bundle is not None and bundle.exists():
             self.open_results(path)  # the project's results, with its review applied
         else:
-            log.info("no results yet (hxex run %s, in %s, makes them)", path.name, path.parent)
+            log.info("project not run yet: no results to show")
 
     def _show_project(self, path: Path | None) -> None:
         new = path.absolute() if path is not None else None

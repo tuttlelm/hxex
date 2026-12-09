@@ -51,7 +51,7 @@ _INPUT_FORMATS = {
     "peptide_region": _FOLDER, "sample": "pooled", "pooled_fasta": "pooled, scan",
     "pooled_classes": "pooled, scan",
     "runs": _SCAN, "parents": _SCAN, "target": _SCAN, "fragments": _SCAN, "scans": _SCAN,
-    "data_root": _SCAN, "thermo_dir": "thermo",
+    "data_root": _SCAN, "thermo_dir": "thermo", "msconvert": "mzml", "converted": "mzml",
 }
 
 _CONDITIONS = {
@@ -109,6 +109,12 @@ _DESCRIPTIONS: dict[str, str] = {
     "input.data_root": "relative run paths are taken from here",
     "input.thermo_dir": "the folder of Thermo's RawFileReader DLLs (else the HXEX_THERMO_DIR "
                         "environment variable)",
+    "input.msconvert": "for Waters .raw folders in the runs: the full path of the msconvert "
+                       'program, or "docker" to use ProteoWizard\'s Docker image (downloaded '
+                       "if not already; requires Docker). Left out, hxex runs msconvert from "
+                       "the system PATH",
+    "input.converted": "where the mzML files converted from Waters .raw folders go (kept, and "
+                       "converted again only when a folder or msConvert changed)",
     "input.rt_elution_windows": "scan formats: a table of retention windows edited by hand, "
                                 "per sample and file (columns sample, file, peptide, ion, "
                                 "rt_start, rt_end, and drift_start, drift_end for ion-mobility "
@@ -141,7 +147,8 @@ _DESCRIPTIONS: dict[str, str] = {
                               "(unset: any)",
     "input.target.preactivation": 'MS3: the activation before the last stage ("none" for '
                                   "none)",
-    "input.runs.path": "the file (relative paths from data_root)",
+    "input.runs.path": "the file, or a Waters .raw folder (mzml: converted with msConvert); "
+                       "relative paths from data_root",
     "input.runs.sample": "the sample the file belongs to",
     "input.runs.rep": "replicate number (1 or more); left out, the runs of one sample at one "
                       "time or control role are numbered in the order listed",
@@ -659,7 +666,9 @@ def tables() -> list[Table]:
         Setting("threads", "integer", UNSET, _DESCRIPTIONS[".threads"]),
         Setting("preset", "text", UNSET, _DESCRIPTIONS[".preset"])), _INTROS[""])]
     out.append(Table("input", False, _settings(
-        InputSettings, "input", defaults={"data_root": Path(".")}, formats=_INPUT_FORMATS),
+        InputSettings, "input", defaults={"data_root": Path("."),
+                                           "converted": Path("converted_mzml")},
+        formats=_INPUT_FORMATS),
         _INTROS["input"]))
     out.append(Table("input.pooled_classes", False, (), _INTROS["input.pooled_classes"]))
     out.append(Table("input.target", False, _settings(

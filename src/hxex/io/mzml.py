@@ -1396,6 +1396,7 @@ def read_mzml(
     elution_windows: Sequence | None = None,
     workers: int | None = None,
     again: tuple | None = None,
+    converted: Mapping | None = None,
 ) -> SpectrumSet:
     """Raw spectra of every target in its runs (see the module docstring for the two layouts):
     a target whose entry names a sample is read from the runs of that sample only, one with an
@@ -1437,8 +1438,14 @@ def read_mzml(
     of this read, the names of the files to read again): only those files are read, the other
     runs' spectra taken from the stored ones, with the spectra and record of a full read
     (:func:`hxex.stored_read.stored_or_again`; a full read where that cannot be, logged).
+
+    ``converted`` (a Waters ``.raw`` folder's resolved path to its mzML,
+    :func:`hxex.io.msconvert.convert`): such a run is read from its mzML, and keeps its own
+    path in the record and its own name in the spectrum ids; a ``.raw`` folder without one is
+    refused (see :mod:`hxex.io.msconvert`).
     """
     opened, recorded = _run_paths(runs, data_root, record_paths)
+    opened = _converted_paths(opened, converted)
     return _read_runs(_MZML, runs, opened, recorded, None, record_paths, targets,
                       project=project, config=config, picker=picker, registry=registry,
                       progress=progress, cancel=cancel, elution_windows=elution_windows,
@@ -1470,6 +1477,24 @@ def run_name(run: MzmlRun) -> str:
     """The name a peptide table's ``run`` column gives a run by: its file name (of a path
     recorded on any system: a Windows path read on POSIX still ends in its file name)."""
     return _run_file_name(run.path)
+
+
+def _converted_paths(opened: Sequence[Path], converted: Mapping | None) -> list[Path]:
+    """``opened`` with each Waters ``.raw`` folder replaced by its converted mzML."""
+    from .msconvert import THERMO_REFUSED, is_thermo_raw, is_waters_raw
+
+    found = {Path(k).resolve(): Path(v) for k, v in (converted or {}).items()}
+    out = []
+    for p in opened:
+        if is_thermo_raw(p):
+            raise MzmlError(f"run {p} {THERMO_REFUSED}")
+        if is_waters_raw(p):
+            if p.resolve() not in found:
+                raise MzmlError(f"run {p} is a Waters .raw folder: it is read after conversion "
+                                "with msConvert (hxex run does it; see [input] msconvert)")
+            p = found[p.resolve()]
+        out.append(p)
+    return out
 
 
 def _run_paths(runs: Sequence[MzmlRun], data_root, record_paths: str):
@@ -1727,7 +1752,7 @@ def _stored_runs(stored: SpectrumSet, runs, opened, keep) -> dict | None:
         local = split_spectrum_id(str(sid))[1]
         sample = str(stored.sample[i])
         found = [n for n in by_sample.get(sample, ())
-                 if local.startswith(f"{sample}/{Path(opened[n]).name}/")]
+                 if local.startswith(f"{sample}/{run_name(runs[n])}/")]
         if len(found) != 1:
             return None
         owner[i] = found[0]
@@ -2732,7 +2757,9 @@ def _run_spectra(f, run: MzmlRun, targets, windows, *, project, config,
             scan_text = _scan_text(table, order, g)
             time = (run.spectrum_time if run.fixed
                     else float(np.mean([s.time for s in scans])) + run.time_offset)
-            local = f"{run.sample}/{f.path.name}/{target_label(target)}/{scan_text}"
+            # the run's own file name (a Waters .raw folder read through its converted mzML keeps
+            # its own name, hxex.io.msconvert)
+            local = f"{run.sample}/{run_name(run)}/{target_label(target)}/{scan_text}"
             # retention time (minutes): the scans' acquisition times weighted by their signal in
             # the window, for a run with a fixed exchange time (in a kinetics run the scan time
             # is the exchange time and no spectrum has one); a peptide table's rt column, when
@@ -2761,7 +2788,7 @@ def _run_spectra(f, run: MzmlRun, targets, windows, *, project, config,
                 elution_cut.add(qualify_spectrum_id(project, local))
             mine.append(partial(
                 Spectrum, mz, y, entry, time, run.rep,
-                label=f"{f.path.name} {scan_text}",
+                label=f"{run_name(run)} {scan_text}",
                 spectrum_id=qualify_spectrum_id(project, local), rt=rt,
                 resolving_power=float(np.median(resolutions)) if len(resolutions) else np.nan,
                 resolving_power_mz=float(getattr(f, "resolving_power_mz", np.nan)),
@@ -4097,6 +4124,7 @@ def read_mzml_source(
     progress: ProgressHook | None = None,
     cancel: CancelHook | None = None,
     workers: int | None = None,
+    converted: str | Path | None = None,
 ) -> SpectrumSet:
     """Repeat the read recorded in the ``source`` of spectra made by :func:`read_mzml` (from the
     spectra themselves, a spectra file or a results bundle).
@@ -4109,9 +4137,12 @@ def read_mzml_source(
     (``'error'``, :class:`MzmlError`); either way the new spectra's ``source`` records the file
     as it is now, with the identity it had before under ``previous``, so the change stays
     visible in their spectra files and bundles. Unchanged, the record stays as it was.
-    ``workers``: as :func:`read_mzml`'s."""
+    ``workers``: as :func:`read_mzml`'s. A Waters ``.raw`` folder is read from the mzML it was
+    converted to (the record's ``converted`` folder, or ``converted`` when given); it is not
+    converted again here."""
     return _repeat_read(_MZML, source, directory=directory, data_root=data_root,
-                        on_change=on_change, progress=progress, cancel=cancel, workers=workers)
+                        on_change=on_change, progress=progress, cancel=cancel, workers=workers,
+                        converted=converted)
 
 
 def _repeat_read(
@@ -4124,8 +4155,11 @@ def _repeat_read(
     progress: ProgressHook | None,
     cancel: CancelHook | None,
     workers: int | None = None,
+    converted: str | Path | None = None,
 ) -> SpectrumSet:
     """:func:`read_mzml_source` for the format ``fmt``."""
+    from .msconvert import recorded_mzml
+
     if source.get("reader") != fmt.reader:
         raise ValueError(f"not {fmt.what} read: reader {source.get('reader')!r}")
     if on_change not in CHANGE_ACTIONS:
@@ -4138,12 +4172,17 @@ def _repeat_read(
     for r, known in zip(runs, files, strict=True):
         check_cancel(cancel)
         p = Path(r.path)
+        mzml = recorded_mzml(source, str(r.path), converted)
         if directory is not None:
             p = Path(directory) / ((known or {}).get("name") or _run_file_name(r.path))
+        elif mzml is not None:  # a Waters .raw folder: the mzML it was converted to
+            p = mzml if mzml.is_absolute() or root is None else root / mzml
         elif not p.is_absolute() and root is not None:
             p = root / p
         if not p.is_file():
-            raise fmt.error(f"{p} not found (give the directory that holds the data files)")
+            raise fmt.error(f"{p} not found (give the directory that holds the data files"
+                            + ("; a Waters .raw folder's mzML is converted again by hxex run"
+                               if mzml is not None else "") + ")")
         now = compare_identity(p, known, on_change, fmt.error)
         opened.append(p)
         identities.append(now)
@@ -4156,7 +4195,7 @@ def _repeat_read(
             raise fmt.error(f"{p} would be read for the runs of {', '.join(sorted(was))}, which "
                             "were different files: give a directory that holds them apart, or "
                             "read the input again")
-    return _read_runs(
+    spectra = _read_runs(
         fmt, runs, opened, recorded, identities, source.get("record_paths", "path"),
         [MzmlTarget.from_dict(t) for t in source["targets"]],
         project=source["project"], config=MzmlConfig.from_dict(source["config"]),
@@ -4167,3 +4206,7 @@ def _repeat_read(
                          or []],
         workers=workers,
     )
+    if "converted" in source:  # the Waters .raw folders read through their mzML
+        spectra = replace(spectra, source={**(spectra.source or {}),
+                                           "converted": source["converted"]})
+    return spectra

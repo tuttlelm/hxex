@@ -28,7 +28,9 @@ log = logging.getLogger(__name__)
 PLAN_KEY = "read_plan"  # the read record's key holding the plan
 # [input] settings that are not the read's: applied to the spectra after it (time_scale, and
 # the stored spectra themselves) or when fitting ([[input.exclude]])
-_NOT_THE_READ = ("spectra", "exclude", "time_scale")
+# not the read: the stored spectra, exclusions, the time scale, and how Waters .raw folders
+# are converted (a converted file that changed is a changed file: changed_files)
+_NOT_THE_READ = ("spectra", "exclude", "time_scale", "msconvert", "converted")
 # what each part of the plan is, for the log
 _PARTS = {
     "reader": "the reading code (another hxex)",
@@ -158,9 +160,26 @@ def changed_files(project, source: dict) -> list[str]:
                   for r, known in zip(inp.runs, files, strict=True)]
     seen: dict[Path, dict] = {}
     out = []
+    converter = None
     for path, known, how in wanted:
         if not path.exists():
             out.append(f"{path} (not found)")
+            continue
+        if inp.format == "mzml" and _waters(path):  # read through its converted mzML
+            from .config import msconvert_converter
+            from .io.msconvert import MsconvertError, converted_path, up_to_date
+
+            converter = converter or msconvert_converter(project)
+            try:
+                current = up_to_date(converter, path)
+            except MsconvertError:
+                current = False
+            if not current:
+                out.append(str(path))
+                continue
+            raw, path = path, converted_path(converter.folder, path)
+            if not all(how(path).get(k) == (known or {}).get(k) for k in _SAME):
+                out.append(str(raw))
             continue
         key = path.resolve()
         if key not in seen:
@@ -169,6 +188,12 @@ def changed_files(project, source: dict) -> list[str]:
         if not all(now.get(k) == (known or {}).get(k) for k in _SAME):
             out.append(str(path))
     return out
+
+
+def _waters(path: Path) -> bool:
+    from .io.msconvert import is_waters_raw
+
+    return is_waters_raw(path)
 
 
 def stored_spectra_for(project, bundle):
