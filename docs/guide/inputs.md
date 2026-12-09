@@ -782,6 +782,13 @@ Waters `.raw` folders are converted with ProteoWizard's msConvert, for example:
 msconvert RUN.raw --mzML --64 --zlib --ignoreCalibrationScans --combineIonMobilitySpectra --filter "msLevel 1"
 ```
 
+msConvert is installed with ProteoWizard ([download page](https://www.proteowizard.org/download.html)).
+On Windows, choose the Windows installer. On Linux, choose "Linux .NET 64-bit": it reads Waters
+files with nothing else to install, and takes the same options. On macOS, use ProteoWizard's
+Docker image, which runs the Windows msConvert ([instructions](https://hub.docker.com/r/proteowizard/pwiz-skyline-i-agree-to-the-vendor-licenses));
+give the same options after `wine msconvert`. Every route asks you to accept the instrument
+makers' licence terms; Waters' allow non-commercial use only.
+
 `--ignoreCalibrationScans` leaves out the lockspray scans, and `msLevel 1` the high-energy scans
 of MSe. Data acquired with ion mobility (HDMS, HDMSe) needs `--combineIonMobilitySpectra`, which
 writes each scan with its drift-time bins together; *hxex* then keeps each peptide's own
