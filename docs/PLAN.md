@@ -2789,6 +2789,14 @@ Planned, not built:
     wording (what the dialog says it saves and what it does not), whether a copy of the project
     should be offered (compare **Save project file as template**, HISTORY 418 to 419), and a
     warning when the session points at files outside its own folder. Guide: `gui.md`, "Sessions".
+    Consider with it (owner, 2026-12-08): **"Save as…" for the tables the window edits** (Tables
+    view: peptide table, review table, elution windows, and the other user tables). It would
+    write the shown table, unsaved edits included, to a new file and ask whether the project
+    should use it (one setting changed, with Undo); the original is never touched. Case: trying
+    `find_peak` on a project whose peptide table has `rt_start`/`rt_end` (rows with their own
+    window are never searched) needs a copy of the table without those columns, and the window
+    cannot make one today (the owner copied it by hand). Not chosen for now: a read setting that
+    lets `find_peak` search rows with their own window.
 
 46. **A list of other species to check for overlap** (owner, 2026-12-08: for the future; the
     name is still to be chosen, not "decoy", which in proteomics means a false-identification
