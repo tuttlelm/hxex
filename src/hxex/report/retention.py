@@ -246,24 +246,9 @@ def _data_height(ax) -> None:
     the picked values), from 0 with a tenth above, so that the fit, drawn when it is ready, does not
     move it (owner, 2026-11-12: the new window's axis changed twice after each new drift
     range, picked and then fitted)."""
-    from matplotlib.collections import PathCollection
+    from .spectrum import height_from_view
 
-    lo, hi = ax.get_xlim()
-    top = 0.0
-    for a in ax.get_children():
-        gid = a.get_gid() or ""
-        if gid == "raw" and isinstance(a, Line2D):
-            x, y = (np.asarray(v, dtype=float) for v in a.get_data())
-            y = y[(x >= lo) & (x <= hi) & np.isfinite(y)]
-        elif gid == "picked" and isinstance(a, PathCollection):
-            y = np.asarray(a.get_offsets(), dtype=float).reshape(-1, 2)[:, 1]
-            y = y[np.isfinite(y)]
-        else:
-            continue
-        if len(y):
-            top = max(top, float(y.max()))
-    if top > 0:  # from 0, as the fitted spectrum's picking-window bars put it (the picked-only
-        ax.set_ylim(0.0, 1.1 * top)  # draw had matplotlib's margin below 0: y-min jumped)
+    height_from_view(ax, ("raw", "picked"))
 
 
 def _panel_text(spectrum_id: str, window: tuple[float, float] | None) -> str:

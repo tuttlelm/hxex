@@ -526,10 +526,17 @@ def plot_spectrum(
         if residual and rax is None:
             raise ValueError("with ax given, residuals need their own axes: pass rax")
         rax = rax if residual else None
-    peak = max([
-        float(np.max(layer[key])) for layer, key in ((raw, "intensity"), (picked, "intensity"),
-                                                     (fit, "total")) if layer is not None
-    ] or [1.0])
+    def tallest(layer, key):
+        y = np.asarray(layer[key], dtype=float)
+        if layer is raw and mz_range is not None and xaxis == "mz":  # what the panel shows
+            x = np.asarray(raw["mz"], dtype=float)
+            y = y[(x >= mz_range[0]) & (x <= mz_range[1])]
+        y = y[np.isfinite(y)]
+        return float(y.max()) if len(y) else 0.0
+
+    peak = max([tallest(layer, key) for layer, key in ((raw, "intensity"),
+                                                         (picked, "intensity"), (fit, "total"))
+                if layer is not None] or [1.0]) or 1.0
     scale = 1.0 / peak if normalize and peak > 0 else 1.0
     both = raw is not None and picked is not None
     if picked is not None:
@@ -609,6 +616,9 @@ def plot_spectrum(
     (rax or ax).set_xlabel("m/z" if xaxis == "mz" else "deuterium level (bin)")
     if mz_range is not None and xaxis == "mz":  # the series' range: the same at every level
         ax.set_xlim(*mz_range)
+    # the y axis from what the panel shows: the raw profile reaches beyond the series' m/z range
+    # (the read's margin), where a taller ion would otherwise set it (owner, 2026-12-09)
+    height_from_view(ax, SPECTRUM_GIDS)
     if xaxis == "mz":  # as many m/z labels as the panel's width holds (the residuals share it)
         (rax or ax).xaxis.set_major_locator(MzLocator())
     if own and not legend:
@@ -617,6 +627,43 @@ def plot_spectrum(
         except Exception:  # noqa: BLE001 - layout is cosmetic
             pass
     return fig
+
+
+# what a spectrum panel's y axis is fitted to (height_from_view)
+SPECTRUM_GIDS = ("raw", "picked", "fit", "band", "component")
+
+
+def height_from_view(ax, gids: tuple[str, ...] = ("raw", "picked")) -> None:
+    """Set a spectrum panel's y axis from 0 to a tenth above the tallest point drawn inside its
+    x limits, by the artists whose ``gid`` is one of ``gids`` or starts with one followed by
+    ``:`` (lines, scatter markers, filled bands). Axes sharing y (the panels of one row) take
+    the tallest of them all. Nothing changes when nothing is drawn there."""
+    from matplotlib.collections import PathCollection, PolyCollection
+    from matplotlib.lines import Line2D
+
+    lo, hi = sorted(ax.get_xlim())
+    top = 0.0
+    for a in ax.get_children():
+        gid = a.get_gid() or ""
+        if not any(gid == g or gid.startswith(g + ":") for g in gids):
+            continue
+        if isinstance(a, Line2D):
+            xy = np.column_stack([np.asarray(v, dtype=float) for v in a.get_data()])
+        elif isinstance(a, PathCollection):
+            xy = np.asarray(a.get_offsets(), dtype=float).reshape(-1, 2)
+        elif isinstance(a, PolyCollection):
+            xy = np.concatenate([p.vertices for p in a.get_paths()] or [np.empty((0, 2))])
+        else:
+            continue
+        y = xy[(xy[:, 0] >= lo) & (xy[:, 0] <= hi) & np.isfinite(xy[:, 1]), 1]
+        if len(y):
+            top = max(top, float(y.max()))
+    # the other panels of a row sharing y (an axes drawn again keeps none of its old height)
+    siblings = [s for s in ax.get_shared_y_axes().get_siblings(ax) if s is not ax]
+    top = max([top] + [getattr(s, "_hxex_data_top", 0.0) for s in siblings])
+    if top > 0:
+        ax._hxex_data_top = top
+        ax.set_ylim(0.0, 1.1 * top)
 
 
 class _IntensityFormatter(Formatter):

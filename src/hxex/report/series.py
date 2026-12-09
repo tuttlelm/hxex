@@ -26,7 +26,9 @@ from ..spectra import FULLDEUT, UNDEUT, time_index
 from .results import Results
 from .spectrum import (
     LAYERS,
+    SPECTRUM_GIDS,
     drawn_layers,
+    height_from_view,
     page_legend_handles,
     peak_measure,
     plot_spectrum,
@@ -57,6 +59,9 @@ def rep_style(rep: int) -> tuple[str, str]:
             UPTAKE_MARKERS[(i // len(REP_COLORS)) % len(UPTAKE_MARKERS)])
 
 
+HEADER_GAP = 0.1  # inches between the page's legend (or title) and the panels' titles
+
+
 def _page_header(fig: Figure, label: str, handles: list) -> None:
     """The series title in a band at the top with the page's one legend under it, both placed
     in inches (a fraction of the height would drop them into the first row of a tall figure),
@@ -82,6 +87,16 @@ def _page_header(fig: Figure, label: str, handles: list) -> None:
                    bbox_to_anchor=(0.5, 1 - (0.38 + extra) / height),
                    ncol=ncol, frameon=False, fontsize=7, handlelength=2.2)
     fig.tight_layout(rect=(0, 0, 1, 1 - top / height))
+    # matplotlib pads the top of that area too, on top of the band's own gap: the panels' titles
+    # sat half an inch under the legend (owner, 2026-12-09). They go HEADER_GAP under the header
+    # as drawn (a legend with taller symbols reaches lower than the band allows for)
+    renderer = fig._get_renderer()
+    header = (fig.legends[0] if handles else fig._suptitle).get_window_extent(renderer).y0
+    highest = max((ax.get_tightbbox(renderer, for_layout_only=True).y1 for ax in fig.axes
+                   if ax.get_visible()), default=None)
+    if highest is not None:
+        spare = (header - highest) / fig.dpi - HEADER_GAP  # inches (below 0: they overlap)
+        fig.subplots_adjust(top=fig.subplotpars.top + spare / height)
 
 
 @dataclass(frozen=True)
@@ -488,6 +503,9 @@ def plot_series_spectra(
         pad = padding * (hi - lo)
         for ax, _ in cells.values():  # the residual panels share their spectrum's x axis
             ax.set_xlim(lo - pad, hi + pad)
+            # and the y axis from what is shown there (a taller ion beyond the series' range
+            # set it otherwise: the raw profile reaches into the read's margin)
+            height_from_view(ax, SPECTRUM_GIDS)
     # one legend for the page, naming every layer drawn (the panels have none)
     handles = page_legend_handles(drawn_layers(ax for ax, _ in cells.values()),
                                   peak_measure(results))

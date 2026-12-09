@@ -12892,3 +12892,18 @@ CSVs or mzML if wanted.
     stand-in docker); a real-data check with both msConvert routes is in the private notes
     (Waters' licence forbids publishing tests of its reader). Not tested: macOS, rootful
     Docker.
+
+474. **Spectrum panels scaled to what they show, and closer under the page's legend (owner,
+    2026-12-09).** (1) The series pages and spectrum figures narrow the m/z axis to the series'
+    range, but matplotlib scaled y to every point drawn, and the stored raw profile reaches into
+    the read's margin: a taller ion there left the peptide flat at the bottom of its panel (a
+    Waters peptide 35 to 40 times below the axis top). The y axis now runs from 0 to a tenth above
+    the tallest raw point, picked value, fit, band, or population inside the panel's m/z range
+    (`report.spectrum.height_from_view`; panels sharing y take the tallest of them; normalised
+    figures scale by the range shown; the elution editor's panels use the same function with
+    their raw-and-picked rule). (2) matplotlib's layout padded the top of the panels' area as well
+    as the header's own gap: the panels' titles sat about half an inch under the page's legend.
+    They now sit `HEADER_GAP` (0.1 in) under the legend as drawn (`series._page_header`; the
+    populations page's legend reaches lower than the header's estimate). Tests in
+    tests/test_report.py (a tall ion outside the range; the gap on one-row, residual, and
+    one-column pages); both failed before.

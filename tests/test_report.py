@@ -634,6 +634,58 @@ def test_series_panels_share_the_expected_mz_range(results):
     assert wide.axes[0].get_xlim()[0] < got[0]
 
 
+def test_a_taller_ion_beyond_the_shown_range_does_not_set_the_y_axis(results):
+    """The raw profile reaches beyond the m/z shown (the read's margin): a taller ion there left
+    the spectrum flat at the bottom of its panel (owner, 2026-12-09). The y axis is fitted to
+    what the panel shows, on a spectrum figure and on the series page."""
+    s = results.spectra
+    mz, y, odd, even, offsets = [], [], [], [], [0]
+    for i in range(len(s)):
+        lo, hi = s.offsets[i], s.offsets[i + 1]
+        mz += [s.mz[lo:hi], [s.mz[lo:hi].max() + 200.0]]  # an ion far above, 100 times taller
+        y += [s.intensity[lo:hi], [100 * s.intensity[lo:hi].max()]]
+        odd += [s.intensity_odd[lo:hi], [np.nan]]
+        even += [s.intensity_even[lo:hi], [np.nan]]
+        offsets.append(offsets[-1] + hi - lo + 1)
+    taller = dataclasses.replace(
+        s, mz=np.concatenate(mz), intensity=np.concatenate(y),
+        intensity_odd=np.concatenate(odd), intensity_even=np.concatenate(even),
+        offsets=np.asarray(offsets, dtype=np.int64))
+    tall = dataclasses.replace(results, spectra=taller)
+    sid = str(results.fit.spectrum_id[results.fit.data_id == 0][0])
+    i = int(np.flatnonzero(s.spectrum_id == sid)[0])
+    own = s.intensity[s.offsets[i]:s.offsets[i + 1]].max()
+    b = results.binned
+    pmz = b.spectrum(b.find(sid))[0]
+    fig = plot_spectrum(sid, tall, show=("raw", "picked", "fit"),
+                        mz_range=(pmz.min() - 1, pmz.max() + 1))
+    top = fig.axes[0].get_ylim()[1]
+    assert own <= top < 2 * own
+    page = plot_series_spectra(tall, 0, show=("raw", "picked", "fit"))
+    series = np.flatnonzero(np.isin(s.spectrum_id, results.fit.spectrum_id[
+        results.fit.data_id == 0]))
+    every = max(float(s.intensity[s.offsets[j]:s.offsets[j + 1]].max()) for j in series)
+    for ax in (a for a in page.axes if a.has_data()):
+        assert ax.get_ylim()[1] < 2 * every  # not the other ion's height
+
+
+def test_the_panels_start_just_under_the_page_legend(results):
+    """matplotlib's layout padded the top of the panels' area as well: half an inch between the
+    page's legend and the panels' titles (owner, 2026-12-09). Now a fixed small gap, one row or
+    several, with or without residuals."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    for kwargs in ({}, {"residual": True}, {"columns": 1}):
+        fig = plot_series_spectra(results, 0, show=("raw", "picked", "fit"), **kwargs)
+        FigureCanvasAgg(fig)
+        renderer = fig.canvas.get_renderer()
+        legend = fig.legends[0].get_window_extent(renderer).y0
+        titles = max(ax.title.get_window_extent(renderer).y1 for ax in fig.axes
+                     if ax.get_title())
+        gap = (legend - titles) / fig.dpi  # inches
+        assert 0 < gap < 0.3, (kwargs, gap)
+
+
 def test_columns_option_on_the_series_plots(results):
     fig = plot_series_spectra(results, 0, show=("picked", "fit"), columns=3)
     shown = [ax for ax in fig.axes if ax.get_visible()]
