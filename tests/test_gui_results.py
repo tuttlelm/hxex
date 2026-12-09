@@ -630,8 +630,15 @@ def test_a_fragment_series_has_its_parents_fragments_tab(qtbot, page, monkeypatc
     assert texts[0].get_gid() == f"{SERIES_GID}1"
     panel.clicked.emit(f"{SERIES_GID}0")  # a name of series 0: the tree moves there
     assert page.tree.currentItem().data(0, PAYLOAD)[1].data_id == 0
-    panel.clicked.emit(f"{SERIES_GID}99")  # not in the tree: nothing moves
+    from PySide6.QtWidgets import QMainWindow
+
+    page.window = QMainWindow()  # a status line to read (the page has no window here)
+    qtbot.addWidget(page.window)
+    panel.clicked.emit(f"{SERIES_GID}99")  # not in the tree: nothing moves, the line says why
     assert page.tree.currentItem().data(0, PAYLOAD)[1].data_id == 0
+    message = page.window.statusBar().currentMessage()
+    assert "hidden by the tree's filters" in message and SERIES_GID not in message
+    page.window = None  # the rest of the page needs no window
     # its own time-axis list, one choice with the uptake page's (owner, 2026-11-17)
     box = page.fragment_time_axis
     assert box.itemData(0) is None and "kinetics" in box.itemText(0)

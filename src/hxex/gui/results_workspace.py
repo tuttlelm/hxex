@@ -525,9 +525,6 @@ class ResultsWorkspace(QWidget):
                 if self.window is not None:
                     self.window_editor.message.connect(
                         lambda text: self.window.statusBar().showMessage(text, 15000))
-            if self.window is not None:
-                panel.clicked.connect(
-                    lambda gid: self.window.statusBar().showMessage(gid, 5000))
             self.panels[name] = panel
         return self.panels[name]
 
@@ -793,7 +790,7 @@ class ResultsWorkspace(QWidget):
         if item is None:
             if self.window is not None:
                 self.window.statusBar().showMessage(
-                    "That fragment's series is not in the tree (its filters hide it).", 8000)
+                    "That fragment's series is hidden by the tree's filters or search.", 10000)
             return
         self.tree.setCurrentItem(item)
 

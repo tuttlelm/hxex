@@ -402,7 +402,9 @@ minus one standard error; the fragment you selected is drawn thicker and its nam
 spectrum you rejected, or one the analysis excludes, stays on the page as a faded dashed line
 without a band, so you can see what you took out. It is the first look at which fragments a
 ladder should use: click a fragment's name in a legend to go to its series (to review its
-spectra), and the page follows your decisions as you make them. A peptide read at MS1, or a
+spectra), and the page follows your decisions as you make them. When the tree's filters or
+search hide that series (the MS1 level filter, say), the click leaves them as they are and the
+status line says so. A peptide read at MS1, or a
 parent's precursor ion, shows its own fragments. Time is on a linear axis for a kinetics run
 and on a log axis otherwise, as in the
 [analysis figure](fragment-residues.md), unless you choose another time axis in the list in the
