@@ -4,20 +4,18 @@
 the steps below install everything *hxex* needs, including its own copy of Python, in a place of
 its own, without changing anything else on your computer.
 
-You need an internet connection and about 2 GB of free disk space (more on Linux, see step 3).
-Installing takes a few minutes, mostly downloading.
+You need an internet connection and about 2 GB of free disk space (several GB more for the
+NVIDIA graphics card versions in step 3). Installing takes a few minutes, mostly downloading.
 
 ## Step 1: open a terminal
 
-*hxex* is run by typing commands in a *terminal*, a window where you type a command, press
-Enter, and the computer answers with text.
+*hxex* is installed from a terminal. Open one as described for your computer:
 
 - **Windows**: open the Start menu, type `PowerShell`, and click **Windows PowerShell**.
 - **macOS**: press Cmd + Space, type `Terminal`, and press Enter.
 - **Linux**: open the **Terminal** application (often Ctrl + Alt + T).
 
-In the steps below, copy each command, paste it into the terminal, and press Enter. (To paste in
-PowerShell, right-click; on macOS, press Cmd + V; in a Linux terminal, Ctrl + Shift + V.)
+In the steps below, copy each command, paste it into the terminal, and press Enter.
 
 ## Step 2: install uv
 
@@ -41,24 +39,44 @@ program.
 
 ## Step 3: install hxex
 
-**Windows and macOS**:
+These commands will install the `hxex` command and the *hxex* interface (see
+[The *hxex* window](gui.md)). Run the one for your computer. An NVIDIA graphics card makes fits
+faster, but this requires the larger version of PyTorch that supports GPU computation.
+
+**Windows without an NVIDIA graphics card, or macOS** (a few hundred MB):
 
 ```bash
-uv tool install https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip
+uv tool install "hxex[gui] @ https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip"
 ```
 
-**Linux**: the command above works too, but it downloads a version of PyTorch (the library
-*hxex* fits with) for NVIDIA graphics cards, which is several gigabytes. If you will not use a
-graphics card, this smaller version is enough:
+**Windows with an NVIDIA graphics card** (several GB):
+
+```powershell
+uv tool install "hxex[gui] @ https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip" --index https://download.pytorch.org/whl/cu126 --index-strategy unsafe-best-match
+```
+
+**Linux with an NVIDIA graphics card** (several GB):
 
 ```bash
-uv tool install https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match
+uv tool install "hxex[gui] @ https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip"
 ```
 
-On Windows and macOS this downloads several hundred megabytes, most of it PyTorch (the library
-*hxex* fits with). If the terminal says `Downloading cpython-3...`, that is uv fetching *hxex*'s
-own copy of Python: it does not change any Python you already have. The terminal lists what it
-installs and ends with `Installed 1 executable: hxex`.
+**Linux without an NVIDIA graphics card** (a few hundred MB):
+
+```bash
+uv tool install "hxex[gui] @ https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip" --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match
+```
+
+Most of the download is PyTorch. If the terminal says `Downloading cpython-3...`, that is uv
+fetching *hxex*'s own copy of Python: it does not change any Python you already have. The
+terminal lists what it installs and ends with `Installed 2 executables: hxex, hxex-gui`.
+
+*hxex* performs fits on the graphics card whenever its PyTorch can use one (the default,
+`device = "auto"` under `[run.fit.backend]` in the project file). To see which it will use,
+run `hxex check hxex.toml` in a project folder: its `fits on` line names the card or the CPU,
+and the PyTorch it found. If that line ends `which has no CUDA`, the PyTorch cannot use a
+card: install again with the NVIDIA command for your system. Graphics cards on macOS are not
+currently supported.
 
 ## Step 4: make the `hxex` command available
 
@@ -78,70 +96,12 @@ If it says the command is not found (in PowerShell: `hxex : The term 'hxex' is n
 as the name of a cmdlet, function, script file, or operable program`), close and reopen the
 terminal once more; if that does not help, run step 4 again.
 
-## Updating hxex
+To open the *hxex* interface, type `hxex gui` (or make a shortcut in step 5).
 
-To install the latest version, run the same command you used in step 3, with
-`--reinstall --refresh` added at the end.
+## Step 5 (optional): a shortcut to the interface
 
-If you installed with the first command of step 3 (Windows, macOS, or Linux):
-
-```bash
-uv tool install https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip --reinstall --refresh
-```
-
-If you installed with the smaller Linux command:
-
-```bash
-uv tool install https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match --reinstall --refresh
-```
-
-If you installed for an NVIDIA graphics card on Windows (see
-[Optional extras](#optional-extras)):
-
-```powershell
-uv tool install https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip --index https://download.pytorch.org/whl/cu126 --index-strategy unsafe-best-match --reinstall --refresh
-```
-
-`hxex --version` shows the version you have. *hxex* is still in development: note the version
-you used for each analysis.
-
-## Removing hxex
-
-```bash
-uv tool uninstall hxex
-```
-
-## Optional extras
-
-**An NVIDIA graphics card** makes fitting faster by utilizing the GPU in addition to the CPU. On
-Linux, the first command of step 3 already installs a PyTorch that can use one. On Windows it
-does not; there, use this command for step 3 instead (it suits recent cards and drivers; whoever
-looks after your computer can tell you which you have):
-
-```powershell
-uv tool install https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip --index https://download.pytorch.org/whl/cu126 --index-strategy unsafe-best-match
-```
-
-*hxex* uses the GPU whenever its PyTorch can (the default, `device = "auto"` under
-`[run.fit.backend]` in the project file), or when you ask for it with `hxex run hxex.toml
---device cuda` or `device = "cuda"`. To see which it will use, run `hxex check hxex.toml`: its
-`fits on` line names the GPU or the CPU, and the PyTorch it found; one "which has no CUDA"
-cannot use a GPU (install it with the command above). GPU runs on macOS are not currently
-supported.
-
-**The *hxex* window** needs the `gui` extra: in step 3, put `"hxex[gui] @ "` before the
-address, as in
-
-```bash
-uv tool install "hxex[gui] @ https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip"
-```
-
-(keep any ending the step 3 command of your system has). See [The *hxex* window](gui.md).
-
-**A shortcut to the window**, so that you can open it without typing a command: once *hxex*
-is installed with the `gui` extra, paste the block for your system into the terminal and press
-Enter. Each makes the shortcut and gives it the *hxex* logo. The shortcut keeps working when you
-update *hxex*.
+So that you can open the interface without typing a command, paste the block for your system
+into the terminal and press Enter. Each makes the shortcut and gives it the *hxex* logo.
 
 - **Windows** (in PowerShell): an **hxex** icon appears on your desktop; double-click it.
 
@@ -195,7 +155,49 @@ update *hxex*.
   to `hxex_icon_dark.ico` and run the block again. To remove it, move `hxex` from that
   `Applications` folder to the Bin.
 
-**Thermo `.raw` files** can be read directly, but this needs extra software from Thermo and
+## Updating hxex
+
+To install the latest version, run the command for your computer (a shortcut made in step 5
+keeps working):
+
+**Windows without an NVIDIA graphics card, or macOS**:
+
+```bash
+uv tool install "hxex[gui] @ https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip" --reinstall --refresh
+```
+
+**Windows with an NVIDIA graphics card**:
+
+```powershell
+uv tool install "hxex[gui] @ https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip" --index https://download.pytorch.org/whl/cu126 --index-strategy unsafe-best-match --reinstall --refresh
+```
+
+**Linux with an NVIDIA graphics card**:
+
+```bash
+uv tool install "hxex[gui] @ https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip" --reinstall --refresh
+```
+
+**Linux without an NVIDIA graphics card**:
+
+```bash
+uv tool install "hxex[gui] @ https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip" --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match --reinstall --refresh
+```
+
+`hxex --version` shows the version you have. *hxex* is still in development: note the version
+you used for each analysis.
+
+## Removing hxex
+
+```bash
+uv tool uninstall hxex
+```
+
+If you made a shortcut in step 5, remove it as that step says.
+
+## Reading Thermo .raw files
+
+Thermo `.raw` files can be read directly, but this needs extra software from Thermo and
 Microsoft (see [Input formats](inputs.md#thermo-raw-files)). The alternative is to convert the
 files to mzML first, with the free
 [ThermoRawFileParser](https://github.com/compomics/ThermoRawFileParser), and read the mzML

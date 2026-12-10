@@ -25,18 +25,14 @@ enlarged with the mouse wheel alone, and labels and buttons keep their size.
 
 ## Installing it
 
-The window needs one extra piece of software (Qt, about 100 MB). Install *hxex* with the
-`gui` extra, which is step 3 of [Installing *hxex*](install.md) with `"hxex[gui] @ "` before the
-address:
+The window needs one extra piece of software (Qt, about 100 MB), which every command of step 3
+of [Installing *hxex*](install.md) installs (the `[gui]` in `"hxex[gui] @ ..."`). If you
+installed *hxex* without it, run the command for your computer under "Updating hxex" there.
+Step 5 there makes a shortcut to the window on your desktop or in your applications.
 
-```bash
-uv tool install "hxex[gui] @ https://github.com/tuttlelm/hxex/archive/refs/heads/main.zip"
-```
-
-On Linux, add the same `--index ... --index-strategy unsafe-best-match` ending as in step 3 if
-you used it there. Some Linux systems also need a few of Qt's system libraries (`libegl1`,
-`libxkbcommon0`); if the window does not open and the message names a missing library, ask
-whoever looks after your computer to install it.
+Some Linux systems also need a few of Qt's system libraries (`libegl1`, `libxkbcommon0`); if
+the window does not open and the message names a missing library, ask whoever looks after your
+computer to install it.
 
 ## Opening it
 
