@@ -99,14 +99,15 @@ def test_figures_save_as_svg_pdf_and_png(tmp_path):
 
 
 def test_the_window_icons_are_the_logo_files():
-    """The package's copies of the logo (the window's icon) are docs/images' (make_logo.py
-    writes both)."""
+    """The package's copies of the logo (the window's icon) and of the Windows icons (for a
+    desktop shortcut, docs/guide/install.md) are docs/images' (make_logo.py and make_icon.py
+    write both)."""
     from pathlib import Path
 
     from hxex.gui import icon  # noqa: F401 - imports without a display
 
     root = Path(__file__).resolve().parents[1]
-    for name in ("hxex_logo.svg", "hxex_logo_dark.svg"):
+    for name in ("hxex_logo.svg", "hxex_logo_dark.svg", "hxex_icon.ico", "hxex_icon_dark.ico"):
         assert ((root / "src/hxex/gui/icons" / name).read_bytes()
                 == (root / "docs/images" / name).read_bytes()), name
 

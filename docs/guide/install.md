@@ -138,6 +138,63 @@ uv tool install "hxex[gui] @ https://github.com/tuttlelm/hxex/archive/refs/heads
 
 (keep any ending the step 3 command of your system has). See [The *hxex* window](gui.md).
 
+**A shortcut to the window**, so that you can open it without typing a command: once *hxex*
+is installed with the `gui` extra, paste the block for your system into the terminal and press
+Enter. Each makes the shortcut and gives it the *hxex* logo. The shortcut keeps working when you
+update *hxex*.
+
+- **Windows** (in PowerShell): an **hxex** icon appears on your desktop; double-click it.
+
+  ```powershell
+  $icons = Join-Path (uv tool dir) "hxex\Lib\site-packages\hxex\gui\icons"
+  $shell = New-Object -ComObject WScript.Shell
+  $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "hxex.lnk"))
+  $link.TargetPath = Join-Path (uv tool dir --bin) "hxex-gui.exe"
+  $link.WorkingDirectory = [Environment]::GetFolderPath("MyDocuments")
+  $link.IconLocation = Join-Path $icons "hxex_icon_dark.ico"
+  $link.Save()
+  ```
+
+  The icon's letters are pale, for a dark desktop background; for a light one, change
+  `hxex_icon_dark.ico` to `hxex_icon.ico` and run the block again. To remove the shortcut,
+  delete the icon from the desktop.
+
+- **Linux**: **hxex** appears among your applications (search for it as for any other
+  program); from there you can add it to your dock or favourites.
+
+  ```bash
+  icons=$(echo "$(uv tool dir)"/hxex/lib/python3.*/site-packages/hxex/gui/icons)
+  mkdir -p ~/.local/share/applications
+  cat > ~/.local/share/applications/hxex.desktop <<EOF
+  [Desktop Entry]
+  Type=Application
+  Name=hxex
+  Comment=Fit HDX-MS spectra
+  Exec="$(uv tool dir --bin)/hxex-gui"
+  Icon=$icons/hxex_logo_dark.svg
+  Terminal=false
+  Categories=Science;
+  EOF
+  ```
+
+  The logo's letters are pale, for a dark menu; for a light one, change `hxex_logo_dark.svg` to
+  `hxex_logo.svg` and run the block again. To remove it, delete the file
+  `~/.local/share/applications/hxex.desktop`.
+
+- **macOS**: an **hxex** application appears in the `Applications` folder of your home folder;
+  double-click it, or drag it to the Dock.
+
+  ```bash
+  icons=$(echo "$(uv tool dir)"/hxex/lib/python3.*/site-packages/hxex/gui/icons)
+  mkdir -p ~/Applications
+  osacompile -o ~/Applications/hxex.app -e "do shell script \"'$(uv tool dir --bin)/hxex-gui' > /dev/null 2>&1 &\""
+  osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSWorkspace.sharedWorkspace.setIconForFileOptions(\$.NSImage.alloc.initWithContentsOfFile('$icons/hxex_icon.ico'), '$HOME/Applications/hxex.app', 0)"
+  ```
+
+  The icon's letters are dark, for a light background; for pale ones, change `hxex_icon.ico`
+  to `hxex_icon_dark.ico` and run the block again. To remove it, move `hxex` from that
+  `Applications` folder to the Bin.
+
 **Thermo `.raw` files** can be read directly, but this needs extra software from Thermo and
 Microsoft (see [Input formats](inputs.md#thermo-raw-files)). The alternative is to convert the
 files to mzML first, with the free

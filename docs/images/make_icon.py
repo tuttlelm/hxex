@@ -3,7 +3,9 @@
 
 Each renders the matching logo SVG (``hxex_logo.svg``, ``hxex_logo_dark.svg``; see
 ``make_logo.py``) on a transparent background, at 16 to 256 px. The light icon (dark ink)
-is for light backgrounds, the dark icon (pale ink) for dark ones.
+is for light backgrounds, the dark icon (pale ink) for dark ones. Both are also copied to
+``src/hxex/gui/icons/``, so an installed hxex has them for a Windows desktop shortcut
+(docs/guide/install.md; tests/test_gui_session.py checks the copies are the same).
 
 Needs PySide6 (the ``gui`` extra) and Pillow (installed with matplotlib)::
 
@@ -17,7 +19,8 @@ from PySide6.QtCore import QRectF
 from PySide6.QtGui import QGuiApplication, QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent
+ICONS = HERE.parents[1] / "src" / "hxex" / "gui" / "icons"  # the package's copies
 SIZES = [(s, s) for s in (16, 24, 32, 48, 64, 128, 256)]
 THEMES = {  # icon: logo
     "hxex_icon": "hxex_logo.svg",
@@ -46,4 +49,5 @@ if __name__ == "__main__":
     app = QGuiApplication([])
     for name, logo in THEMES.items():
         draw(logo, HERE / f"{name}.ico")
-        print("wrote", HERE / f"{name}.ico")
+        (ICONS / f"{name}.ico").write_bytes((HERE / f"{name}.ico").read_bytes())
+        print("wrote", HERE / f"{name}.ico", "and its copy in", ICONS)
