@@ -257,7 +257,9 @@ does not cover, and how to read results where they matter:
   of a tilt or a change in width, so the run cannot tell how large they were before the fit,
   and the test's copies end up with almost none of them. A peptide whose controls are tilted
   or widened more than usual can therefore read two populations where it has one. When the
-  same peptide's undeuterated or fully deuterated controls also read two, suspect this first.
+  same peptide's undeuterated or fully deuterated controls also read two, suspect this first. Drawing
+  that width in the test's copies was tried: it removed some false second populations but hid
+  more real ones, so it is not done.
 - **Waters runs read partly attenuated.** On some Waters instruments the brightest peaks are
   read through an attenuated channel and the rest are not. A spectrum whose tallest peaks were
   attenuated and whose other peaks were not reads two populations more often than one read

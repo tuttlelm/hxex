@@ -12986,3 +12986,28 @@ CSVs or mzML if wanted.
       (above); spectra read partly attenuated on Waters runs (read two more often since 461;
       real or not undecided; a study of its own when the owner wants it); controls on another
       ion (identity, not noise).
+
+476. **Drawing the smooth tilt and width in the population test's null: evaluated, not built
+    (owner, 2026-12-12).** Follow-up to 475's "Found, not built". Scratch only (private
+    `smooth_draw`, README with every number; code copies of 0e465f8 with and without the draw).
+    - Mechanism (benchmark and tutorial controls, a known misfit before the fit): a tilt of
+      2 to 16 % gives K = 2 no gain over no misfit (one-population spectra at two 0.4 % either
+      way): nothing to cover. A random width does: 3.8 % at two at 8 %, 10 % at 16 %.
+    - The draw tried: the part of the width (and tilt) the K = 1 fit cannot take, drawn off the
+      fit's derivatives and shared per ion, sized by an estimator that redraws each control as
+      the null would, refits it, and keeps a band's value only beyond 2 bootstrap SE (the first
+      formula read 0.1 to 2.5 % at no misfit and overread planted widths 1.5 to 3 times). It
+      reads 0 at no misfit and 0 for a planted tilt; an 8 % width is kept in 3 of 8 benchmark
+      bands and in none on the tutorial's 709 controls (too few to measure it).
+    - Population test redone on stored fits (six datasets): undeuterated control sets at two
+      unchanged everywhere; fully deuterated control sets fall (benchmark mzML 2.2 to 0.1 %,
+      Orbitrap through the cut 11.3 to 6.7 %, noisy 3.8 to 2.6 %), nothing rises; labelled sets
+      fall too (benchmark 29.4 to 20.6 %); the known-answer set unchanged (81.2 % K correct, too
+      few controls to draw anything).
+    - Impact simulation (against 475's): no distortion: identical. An ion-specific per-bin
+      misfit: no false twos removed, power 1.7 to 2.9 points lower at 4 to 6 D (read as a
+      width). A known width shared by replicates: false sets about halve (3.8 % to about 2 %)
+      but power falls 10 to 14 points (2 D 18.8 to 8.8 %, 4 D 62.9 to 48.8 %). The null cannot
+      tell a width the replicates share from the widening a second population causes.
+    - Not built: the draw trades power for false twos at a poor rate. The guide's known limit
+      stays (noise-model.md "What the model does not cover yet").
