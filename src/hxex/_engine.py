@@ -36,6 +36,9 @@ READER = ("io/read.py", "io/specexport.py", "io/hxexpress.py", "io/pooled.py", "
 PICKING = ("picking", "chem", "spectra.py")
 # what decides the back-exchange correction and the quality flags, given the fits
 CORRECTION = ("controls.py", "deamidation.py", "kint.py", "quality.py")
+# how the shape misfit the population test's null draws is measured from the controls (it
+# changes the null, not the fits: an update measures it again and keeps the fits)
+SHAPE = ("shape_library.py",)
 
 
 def _fingerprint(names) -> str:
@@ -77,3 +80,9 @@ def picking_fingerprint() -> str:
 def correction_fingerprint() -> str:
     """The fingerprint of the correction's source files (:data:`CORRECTION`)."""
     return _fingerprint(CORRECTION)
+
+
+@lru_cache(maxsize=1)
+def shape_fingerprint() -> str:
+    """The fingerprint of the shape misfit's measurement (:data:`SHAPE`)."""
+    return _fingerprint(SHAPE)

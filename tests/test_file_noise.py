@@ -364,9 +364,9 @@ def _tested_config():
 def _wider_library(monkeypatch):
     """Every run from now on measures a shape misfit twice as wide as the data give (the
     library a changed set of controls would give: more than the 1 % kept_curve keeps)."""
-    import hxex.misfit as misfit
+    import hxex.shape_library as measured
 
-    real = misfit.shape_library
+    real = measured.shape_library
 
     def wider(*a, **k):
         lib = real(*a, **k)
@@ -375,7 +375,7 @@ def _wider_library(monkeypatch):
                                 perbin_sd=2.0 * b.perbin_sd, excess_sd=2.0 * b.excess_sd)
             for b in lib.bands))
 
-    monkeypatch.setattr(misfit, "shape_library", wider)
+    monkeypatch.setattr(measured, "shape_library", wider)
 
 
 def test_an_update_keeping_every_fit_tests_and_records_the_new_shape_misfit(

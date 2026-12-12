@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The shape misfit of a run, measured from its controls, and what the population test's null
 draws with it (docs/PLAN.md Next steps 43 and the noise study of 2026-12-01 to 2026-12-07;
-docs/HISTORY.md items 460 and 461).
+docs/HISTORY.md items 460, 461 and 475). How the library is measured from the controls is
+in :mod:`hxex.shape_library`, outside the engine (it changes only the null, not the fits).
 
 The fit weighs every bin by the file's own scan-to-scan noise alone (:mod:`hxex.noise`). What
 a real envelope does beyond that noise, a flattened top, a tilt, a skew, a bin-to-bin
@@ -19,11 +20,13 @@ one population) and gives the population test's null its size:
   from the curve, which is taken out;
 - the controls are pooled by **brightness band** (their tallest observed bin, bands a factor
   :data:`BAND_FACTOR` wide from the dimmest control up, widened where needed so that each holds
-  at least :data:`MIN_BAND` controls where the controls allow: :func:`_band_edges`):
+  at least :data:`MIN_BAND` controls where the controls allow:
+  :func:`hxex.shape_library._band_edges`):
   per band the median coefficients (the mean shape every spectrum of that brightness
   carries), their robust variances beyond counting, the share of that variance the replicates
   of one ion have in common (the **shared share**), and the **per-bin leftover** after the
-  smooth part, with its own shared share;
+  smooth part, with its own shared share, sized as it was before the control's K = 1 fit and
+  the smooth fit took their share of it (:mod:`hxex.shape_library`);
 - the null of a spectrum at a step draws its fitted curve times ``1 + sum_k a_k c_k(x)``,
   ``a_k ~ N(mean_k, v_k)`` of its band, plus the per-bin leftover, plus the counting noise
   (:func:`misfit_draw`); the replicates of one ion in a set share the draw by the shared share
@@ -257,163 +260,6 @@ class ShapeLibrary:
     def from_dict(cls, d: Mapping[str, Any]) -> ShapeLibrary:
         return cls(tuple(ShapeBand.from_dict(b) for b in d.get("bands", ())),
                    int(d.get("n_controls", 0)))
-
-
-def _band_edges(tops: np.ndarray) -> list[float]:
-    """Bands of the tallest observed bin a factor :data:`BAND_FACTOR` wide (edges at 1,000
-    times powers of the factor, whatever the instrument's units), from the dimmest control
-    to the brightest; a band with fewer than :data:`MIN_BAND` controls is widened to take in
-    the next brighter one (a short brightest band is taken in by the one below it), so that
-    the bright end, where the misfit grows, keeps its own bands as long as it has the
-    controls for them (bands of equal counts put every control above 134,000 of a dataset
-    into one band and averaged the brightest controls' flattened top away; built check,
-    2026-12-07)."""
-    tops = np.asarray(tops, dtype=np.float64)
-    lo, hi = float(max(tops.min(), 1.0)), float(tops.max())
-    k0 = int(np.floor(np.log(lo / BAND_ANCHOR) / np.log(BAND_FACTOR)))
-    edges = [0.0]
-    k = k0 + 1
-    while BAND_ANCHOR * BAND_FACTOR ** k <= hi:
-        edges.append(float(BAND_ANCHOR * BAND_FACTOR ** k))
-        k += 1
-    edges.append(np.inf)
-    counts = np.histogram(tops, bins=edges)[0]
-    merged = [0.0]
-    held = 0
-    for count, high in zip(counts, edges[1:], strict=True):
-        held += int(count)
-        if held >= MIN_BAND or high == np.inf:
-            if high == np.inf and held < MIN_BAND and len(merged) > 1:
-                merged[-1] = np.inf  # the brightest leftover goes with the band below
-            else:
-                merged.append(float(high))
-            held = 0
-    if merged[-1] != np.inf:
-        merged.append(np.inf)
-    return merged
-
-
-def _lag1(r: np.ndarray) -> float:
-    if len(r) < 4 or np.ptp(r[:-1]) == 0 or np.ptp(r[1:]) == 0:
-        return float("nan")
-    return float(np.corrcoef(r[:-1], r[1:])[0, 1])
-
-
-def _robust_sd(x: np.ndarray) -> float:
-    return float(1.4826 * np.median(np.abs(x - np.median(x)))) if len(x) else float("nan")
-
-
-def shape_library(
-    observed: Sequence[np.ndarray], predicted: Sequence[np.ndarray],
-    variances: Sequence[np.ndarray], ion: Sequence[str], *, edges: Sequence[float] | None = None,
-    n_comp: int = N_COMPONENTS, seed: int = 0,
-) -> ShapeLibrary:
-    """The shape library of a run from its usable controls: per control its ``observed`` bins,
-    its K = 1 fit's ``predicted`` curve (same units) and the counting ``variances`` at the fit
-    (the file's full curve, or the pre-summed route's with its ``c``: the library holds only
-    what is beyond them), and the ``ion`` the control measures (:func:`hxex.fit.measurements
-    .ion_identity`: its replicates share it). ``edges``: the band edges (default the controls'
-    own, :func:`_band_edges`). See the module."""
-    coefs, coef_vars, lags, tops, residuals, used, rr, cv, xs = [], [], [], [], [], [], [], [], []
-    ions: list[str] = []
-    for o, p, v, name in zip(observed, predicted, variances, ion, strict=True):
-        o, p, v = (np.asarray(a, dtype=np.float64) for a in (o, p, v))
-        if not len(p) or not np.isfinite(p).all() or p.max() <= 0:
-            continue
-        use = p >= BIN_SHARE * p.max()
-        if int(use.sum()) < MIN_BINS:
-            continue
-        x = envelope_positions(p)[use]
-        r = ((o - p) / p)[use]
-        c = (v / p ** 2)[use]
-        X = legendre_basis(x, n_comp)
-        H = np.linalg.pinv(X.T @ X) @ X.T
-        coef = H @ r
-        coefs.append(coef)
-        coef_vars.append(np.einsum("kj,j,kj->k", H, c, H))
-        lags.append(_lag1(r))
-        tops.append(float(np.max(o)))
-        residuals.append(r - X @ coef)
-        used.append(np.flatnonzero(use))
-        rr.append(r)
-        cv.append(c)
-        xs.append(x)
-        ions.append(str(name))
-    if not coefs:
-        return ShapeLibrary((), 0)
-    tops_a = np.asarray(tops)
-    edges = list(edges) if edges is not None else _band_edges(tops_a)
-    which = np.searchsorted(edges, tops_a, side="right") - 1
-    rng = np.random.default_rng(seed)
-    bands = []
-    for bi in range(len(edges) - 1):
-        items = np.flatnonzero(which == bi)
-        low, high = float(edges[bi]), float(edges[bi + 1])
-        if len(items) < MIN_TABLE:
-            bands.append(ShapeBand(low, high, len(items), 0, (0.0,) * n_comp, (0.0,) * n_comp,
-                                   float("nan"), 0.0, float("nan"), 0.0))
-            continue
-        A = np.array([coefs[i] for i in items])
-        C = np.array([coef_vars[i] for i in items])
-        mean = np.median(A, axis=0)  # robust: a few controls on another species must not size it
-        spread = (1.4826 * np.median(np.abs(A - mean), axis=0)) ** 2
-        v = np.clip(spread - np.median(C, axis=0), 0.0, None)
-        by_ion: dict[str, list[int]] = {}
-        for i in items:
-            by_ion.setdefault(ions[i], []).append(i)
-        own, own_pb = [], []
-        for members in by_ion.values():
-            if len(members) < 2:
-                continue
-            own.append(np.array([coefs[i] for i in members]).var(axis=0, ddof=1)
-                       - np.array([coef_vars[i] for i in members]).mean(axis=0))
-            common = set(used[members[0]].tolist())
-            for i in members[1:]:
-                common &= set(used[i].tolist())
-            if len(common) >= 4:
-                keep = sorted(common)
-                vals = np.array([[residuals[i][np.searchsorted(used[i], k)] for k in keep]
-                                 for i in members])
-                cvs = np.array([[cv[i][np.searchsorted(used[i], k)] for k in keep]
-                                for i in members])
-                own_pb.append(float(np.median(vals.var(axis=0, ddof=1) - cvs.mean(axis=0))))
-        n_rep = len(own)
-        shared = float("nan")
-        if n_rep >= MIN_REPLICATED:
-            own_v = np.clip(np.median(np.array(own), axis=0), 0.0, None)
-            with np.errstate(invalid="ignore", divide="ignore"):
-                shared_k = np.where(v > 0, np.clip(1.0 - own_v / np.maximum(v, 1e-300), 0.0, 1.0),
-                                    np.nan)
-            if v.sum() > 0 and np.isfinite(shared_k).any():
-                shared = float(np.nansum(shared_k * v) / v.sum())
-            else:  # nothing varies beyond counting: nothing to share, and nothing drawn
-                shared = 1.0
-        # the per-bin leftover after the smooth part, beyond counting, and its shared share
-        res_all = np.concatenate([residuals[i] for i in items])
-        cv_all = np.concatenate([cv[i] for i in items])
-        sd_res = _robust_sd(res_all)
-        pb_var = max(sd_res ** 2 - float(np.median(cv_all)), 0.0)
-        pb_shared = float("nan")
-        if len(own_pb) >= MIN_REPLICATED and pb_var > 0:
-            own_pb_v = max(float(np.median(own_pb)), 0.0)
-            pb_shared = float(np.clip(1.0 - own_pb_v / pb_var, 0.0, 1.0))
-        # the whole misfit beyond counting (the thin band's independent draw) and the lag-1
-        # diagnostics: the controls' residuals against the smooth draw with counting noise
-        sd_real = _robust_sd(np.concatenate([rr[i] for i in items]))
-        sd_count = float(np.sqrt(np.median(cv_all)))
-        excess = float(np.sqrt(max(sd_real ** 2 - sd_count ** 2, 0.0)))
-        lag_draw = []
-        for i in items:
-            X = legendre_basis(xs[i], n_comp)
-            draw = X @ (mean + rng.standard_normal(n_comp) * np.sqrt(v)) \
-                + rng.standard_normal(len(rr[i])) * np.sqrt(cv[i])
-            lag_draw.append(_lag1(draw))
-        bands.append(ShapeBand(
-            low, high, len(items), n_rep, tuple(float(m) for m in mean),
-            tuple(float(x) for x in v), shared, float(np.sqrt(pb_var)), pb_shared, excess,
-            float(np.nanmedian([lags[i] for i in items])) if items.size else float("nan"),
-            float(np.nanmedian(lag_draw)) if lag_draw else float("nan")))
-    return ShapeLibrary(tuple(bands), len(coefs))
 
 
 def misfit_draw(curve: np.ndarray, library: ShapeLibrary | None, top: float,

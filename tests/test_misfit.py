@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The shape misfit of a run (hxex.misfit, HISTORY 461): the library measured from the
-controls by brightness band, the population test's null drawn with it (smooth, shared per
+"""The shape misfit of a run (hxex.misfit, hxex.shape_library, HISTORY 461 and 475): the
+library measured from the controls by brightness band (its per-bin leftover sized as before the
+controls' fits), the population test's null drawn with it (smooth, shared per
 ion), the set test's covariance term, the pre-summed proportional term, the dependability
 record, and the retired model-error setting."""
 
@@ -35,11 +36,11 @@ from hxex.misfit import (
     legendre_basis,
     misfit_draw,
     presummed_c,
-    shape_library,
 )
 from hxex.model import Backend
 from hxex.noise import ControlsNoise, NoiseConfig
 from hxex.population_test import simulate_null
+from hxex.shape_library import _band_edges, shape_library
 from hxex.stages import noise_notes
 
 CPU = Backend("cpu", "float64")
@@ -117,8 +118,6 @@ def test_the_library_recovers_the_components_their_sharing_and_the_states():
     # bands follow the powers of three and the dimmest, thin ones merge upwards
     own = shape_library(obs, pred, var, ions)
     assert len(own.bands) == 1 and own.bands[0].n == 90
-    from hxex.misfit import _band_edges
-
     rng = np.random.default_rng(1)
     edges = _band_edges(10 ** rng.uniform(3.5, 5.5, 200))
     assert edges[0] == 0.0 and edges[-1] == np.inf
@@ -164,6 +163,59 @@ def test_the_null_draw_is_smooth_shared_per_ion_and_falls_back():
     assert misfit_draw(curve, ShapeLibrary((), 0), 1e5, np.random.default_rng(1), None) is None
     assert misfit_draw(curve, ShapeLibrary((dataclasses.replace(band, n=2),), 2), 1e5,
                        np.random.default_rng(1), None) is None
+
+
+GAUSS_BINS = np.arange(24, dtype=float)
+
+
+def _fitted_controls(per_bin, shared, *, n_ions=60, n_rep=3, top=2e4, b1=5.0, z=2.0, seed=0):
+    """Controls on a Gaussian envelope with counting noise ``z b1 I`` and a per-bin misfit of sd
+    ``per_bin`` (a share ``shared`` of it common to an ion's replicates), each "fitted" by the
+    weighted least-squares projection on its three parameters (amplitude, centre, width) as a
+    K = 1 fit linearised at the truth: the residuals carry the fit's leverage, as real ones do.
+    Returns observed, fitted, variances, ions and the fits' derivatives."""
+    rng = np.random.default_rng(seed)
+    out = ([], [], [], [], [])
+    for ion in range(n_ions):
+        g_ion = rng.standard_normal(len(GAUSS_BINS))
+        centre, width = 11.0 + rng.uniform(-1, 1), rng.uniform(1.5, 2.0)
+        u = (GAUSS_BINS - centre) / width
+        p = top * np.exp(-0.5 * u ** 2)
+        J = np.stack([p, p * u / width, p * u ** 2 / width], axis=1)
+        var = z * b1 * np.maximum(p, 1.0)
+        for _ in range(n_rep):
+            g = np.sqrt(shared) * g_ion + np.sqrt(1 - shared) * rng.standard_normal(len(p))
+            o = p * (1 + per_bin * g) + rng.standard_normal(len(p)) * np.sqrt(var)
+            Jw = J / var[:, None]
+            fitted = p + J @ np.linalg.solve(J.T @ Jw, Jw.T @ (o - p))
+            for box, value in zip(out, (o, fitted, var, f"ion{ion}", J), strict=True):
+                box.append(value)
+    return out
+
+
+@pytest.mark.parametrize("per_bin", [0.0, 0.02, 0.04])
+def test_the_per_bin_leftover_is_sized_as_before_the_fits(per_bin):
+    """The controls' K = 1 fit and the smooth fit each take part of the counting noise and of a
+    per-bin misfit: subtracting the full counting variance read a known 4 % as nothing on real
+    data, and reads these controls' 4 % as 2.2 to 2.9 %. Allowing for both fits (the K = 1
+    fit's derivatives) recovers it, and reads near 0 without one."""
+    obs, fit, var, ions, jac = _fitted_controls(per_bin, 0.0)
+    band = shape_library(obs, fit, var, ions, jacobians=jac).bands[0]
+    assert band.state == MEASURED and band.n == 180
+    if per_bin == 0:  # the estimate's floor: its sampling error, clipped at 0
+        assert band.perbin_sd < 0.015 and band.excess_sd < 0.015
+    else:
+        # the estimate's own sampling error is about half a point on 180 controls
+        assert band.perbin_sd == pytest.approx(per_bin, abs=0.008)
+        assert band.excess_sd == pytest.approx(per_bin, abs=0.008)
+
+
+@pytest.mark.parametrize(("shared", "low", "high"), [(0.0, 0.0, 0.3), (1.0, 0.8, 1.0)])
+def test_the_per_bin_leftovers_shared_share(shared, low, high):
+    obs, fit, var, ions, jac = _fitted_controls(0.04, shared, seed=2)
+    band = shape_library(obs, fit, var, ions, jacobians=jac).bands[0]
+    assert band.perbin_sd == pytest.approx(0.04, abs=0.008)
+    assert low <= band.perbin_shared <= high
 
 
 def test_presummed_c_reads_the_proportional_term_from_bright_controls():

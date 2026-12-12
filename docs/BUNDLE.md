@@ -176,8 +176,11 @@ per check of what the noise stage measured and what stood in: `name`, `state`, `
 fingerprint of the code that made it, `hxex._engine`: the read's from the read plan, the
 noise's, fit's, population test's and bootstrap's the engine of `fitted_with`, the pick's and
 the correction's recorded here only; null where not known) and `state` (`done`, `pending`:
-stopped partway, or `off`: not made); worked out from the rest of the manifest
-(`hxex.stages.record`), except the pick's and correction's code, which
+stopped partway, or `off`: not made), and in `population_test` also `shape` (the fingerprint
+of the code that measured the shape misfit its null draws, `hxex.shape_library`; outside the
+engine, so another version of it puts only the population test out of date; absent before
+2026-12-11); worked out from the rest of the manifest
+(`hxex.stages.record`), except the pick's, correction's and shape misfit's code, which
 `hxex.pipeline.resume_bootstrap` keeps unless it made them again; absent before 2026-11-20;
 `hxex check`, `hxex info`, and `hxex run` compare it with the project,
 `hxex.stages.standing`), `configs` (`fit`, `bootstrap`, `picker`, `controls`, `quality`, `envelope`, `run` (the whole run configuration, including the modification registry; bundles written before 2026-10-20 also hold `run.plots`, the figure settings of the time, which are ignored when read: figures are drawn by `hxex report`): the settings as written by the

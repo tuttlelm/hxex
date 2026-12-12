@@ -83,7 +83,7 @@ Several sessions may work on this repository at once.
   heated fully deuterated controls from the peaks' m/z. `reuse` keeps the fits of
   unchanged series when `hxex run` replaces a bundle. `config` reads the TOML project file that `cli` (`hxex init`,
   `set`, `check`, `run`, `resume`, `report`, `figures`, `explain`, `info`) runs; `project_edit` changes one setting
-  of it in place (`hxex set`). `report.catalogue` lists every kind of figure (the guide's `figures.md`, `hxex figures`). `flags` explains every flag, control note, screen, and left-out reason (the guide's `flags.md`, `hxex explain`, `flags.csv`, the window's tooltips; a test keeps it complete). Shared contracts: `spectra.py` (spectrum and entry
+  of it in place (`hxex set`). `report.catalogue` lists every kind of figure (the guide's `figures.md`, `hxex figures`). `flags` explains every flag, control note, screen, and left-out reason (the guide's `flags.md`, `hxex explain`, `flags.csv`, the window's tooltips; a test keeps it complete). `shape_library` measures the population test's shape misfit from the controls (outside the engine fingerprint: its own `shape` code). Shared contracts: `spectra.py` (spectrum and entry
   types) and `hooks.py` (progress and cancellation). `picking` produces `BinnedSet`.
 - `tools/`: standalone tools beside the package, not installed with it, each with a README
   (`saturation_correction`: detector saturation in Waters ion-mobility mzML, check and correct;

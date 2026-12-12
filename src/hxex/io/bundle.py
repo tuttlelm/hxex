@@ -886,9 +886,9 @@ def write_bundle(
     the back-exchange correction is on and why, chosen automatically from the spectra or set
     (:class:`hxex.controls.ControlsChoice`, as a dict; recorded as ``controls_choice``; absent
     in bundles written before 2026-11-09). ``stage_code``: the fingerprints of the code that
-    made the picking and the correction (``{"pick": ..., "correction": ...}``; default this
-    hxex's), recorded with the other stages' in the manifest's ``stages`` block
-    (:func:`hxex.stages.record`).
+    made the picking and the correction and measured the population test's shape misfit
+    (``{"pick": ..., "correction": ..., "shape": ...}``; default this hxex's), recorded with
+    the other stages' in the manifest's ``stages`` block (:func:`hxex.stages.record`).
 
     ``path`` ending in ``.zip`` gives a zip (read only); anything else a directory. The
     bundle is written next to its final place and moved there when complete, so a failed write
@@ -1030,7 +1030,7 @@ def write_bundle(
         from ..stages import current_codes, record
 
         now = current_codes()
-        codes = {k: (stage_code or {}).get(k, now[k]) for k in ("pick", "correction")}
+        codes = {k: (stage_code or {}).get(k, now[k]) for k in ("pick", "correction", "shape")}
         # each stage's code and state (docs/PLAN.md Next steps 40), from the rest of the manifest
         manifest["stages"] = record(manifest, codes)
         from ..config import RUN_SETTINGS_FILE, run_settings_text

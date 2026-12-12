@@ -12907,3 +12907,82 @@ CSVs or mzML if wanted.
     populations page's legend reaches lower than the header's estimate). Tests in
     tests/test_report.py (a tall ion outside the range; the gap on one-row, residual, and
     one-column pages); both failed before.
+
+475. **The shape misfit's per-bin leftover sized as before the controls' fits, and its
+    measurement moved out of the engine (owner, 2026-12-11).** `hxex.misfit.shape_library` took
+    a band's per-bin leftover as `robust_sd(res)^2 - median(cv)`: the full counting variance
+    subtracted from residuals that had been through the control's K = 1 fit (every bin,
+    weights `1/v`) and the library's three-term Legendre fit. Both fits take part of the
+    counting noise *and* of a per-bin misfit: on the real controls a residual keeps 0.54 to
+    0.84 of the counting variance and 0.47 to 0.68 of a per-bin misfit. The replicates' own
+    part (behind `perbin_shared`) was a median of one-to-three-df sample variances, far below
+    their mean, so the shared share read 1 whatever the truth; a thin band's excess missed the
+    K = 1 fit's share the same way.
+    - Study (private, `analysis_examples/perbin_bias`, README and DESIGN): every usable control
+      of five study datasets redrawn from its stored K = 1 fit with counting noise and a known
+      per-bin misfit, refitted with hxex at K = 1. At a true 4 % the old estimator read 0 on
+      both formats of the intact-peptide benchmark, 2.6 % on the tutorial data and 1.4 % on the
+      noisy set; the leverage-corrected one 3.9 to 4.3 % everywhere (0.4 to 1.1 % with no
+      misfit: its sampling error, clipped at 0); the shared share 0 to 0.2, 0.3 to 0.5 and 0.9
+      to 1 at a true 0, 0.5 and 1. On the study datasets' real controls the non-zero allowances
+      grow 1.3 to 1.9 times (the benchmark's brightest band 6.3 to 11.0 %), bands at 0 read 1 to
+      5 %, and the shared share falls to 0.5 to 0.9.
+    - The population test redone on the six study bundles' stored fits (sets with the 0.5 D
+      rule): no control-set rate rises; fully deuterated control sets at two 3.1 to 2.2 %
+      (benchmark mzML), 1.1 to 0.9 % (benchmark SpecExport), 3.1 to 1.5 % (tutorial), 12.3 to
+      11.3 % (Orbitrap through the cut), unchanged on the noisy and known-answer sets; labelled
+      sets at two fall by 0.4 to 2.9 points (32.0 to 29.1 %, 29.7 to 27.6 % on the benchmark),
+      nearly every move from two to one, 98 to 99 % of labelled spectra keeping their K;
+      known-answer K correct 81.0 to 81.2 %. The impact simulation (main's code, a library sized
+      from the simulation's own one-population controls): with no distortion nothing moves
+      (false 0 %, power at 2 D 97.1 to 96.2 %); with an ion-specific per-bin misfit of 5 to 7 %
+      shared by a set's replicates, false fully-deuterated-like sets 5.0 to 0 % (worst cell 10
+      to 0 %) and power at 1 / 2 / 4 / 6 D 3.3 / 28.3 / 74.2 / 77.9 to 0.4 / 22.1 / 71.7 /
+      75.0 %: the null now covers the per-bin misfit the controls show, at about 6 points of
+      power at 2 D where that misfit is present.
+    - Built: `hxex.shape_library` (new; the measurement, moved from `hxex.misfit` with
+      `_band_edges`, `_lag1`, `_robust_sd`): the noise stage passes each control's K = 1
+      derivatives (`k1_jacobian`: central differences in float64 through the per-scan cut) and
+      the counting at the fitted value (`pipeline._shape_part`); with `M = (I - Hs) S D^-1
+      (I - Ha)` the per-bin leftover is the `s` with which `res / sqrt(d + s^2 m)` has a robust
+      sd of 1 (`d = diag(M V_c M')`, `m = diag(M D^2 M')`), the replicates' own part the `s_own`
+      with `median(W / (d + s_own^2 m) / q_k) = 1` (`q_k` the median of `chi^2_{k-1}/(k-1)`),
+      the thin band's excess the same before the smooth fit. The smooth components, the bands
+      and the record are unchanged (`ShapeLibrary`, `misfit_draw` stay in `hxex.misfit`).
+    - Outside the engine: `hxex._engine.SHAPE` and `shape_fingerprint`; the manifest's
+      `stages.population_test.shape` records the code that measured the library
+      (`hxex.stages.record`; `current_codes()["shape"]`); another version of it, or a library
+      measured before the code was recorded, puts the population test out of date ("another
+      version of hxex's shape-misfit code measured its shape misfit"), and the run's plan says
+      it measures the shape misfit again and runs the test if it moves by more than 1 %
+      (`hxex.reuse.kept_curve`); fits are kept. This commit still changes `misfit.py`, so every
+      bundle is fitted again once on its next run; later changes to the measurement are not.
+    - Tests: tests/test_misfit.py (a known per-bin misfit of 0, 2 and 4 % on controls fitted by
+      a weighted least-squares projection: the old estimator read the 4 % as 2.2 to 2.9 %; the
+      shared share at 0 and 1), tests/test_stages.py (the shape code reaches the population test
+      only, and a bundle without a library is not affected).
+    - Found, not built: **the smooth components' tilt and width.** The same check on the
+      smooth components (`perbin_bias/scripts/smooth_check.py`, benchmark, tutorial and noisy
+      bundles): the K = 1 fit leaves 93 to 98 % of a skew, and the library measures a known skew
+      within a few percent. It absorbs 91 to 98 % of a tilt and, where the fit can change the
+      envelope's width, of a width (the noisy set's dim controls, mostly undeuterated, are the
+      exception: transfer about 1). There the library reads the components' variance beyond
+      counting as 0 even with a known 4 % (it subtracts 2.5 to 10 times the counting the
+      coefficient carries after the fit), and the null, which draws them onto the curve before
+      its own refit, loses 91 to 98 % of what it draws: on the benchmark it keeps a few percent
+      of the tilt and width, and of the flattened-top mean, that the controls show after their
+      fits (0.4 to 1.8 % and 0.2 to 6.9 % beyond counting there). Their size before the fit
+      cannot be told from the data (the fit takes it). A fix belongs in the draw (draw the smooth
+      part the K = 1 fit cannot take, sized as the controls show it after their fits), which is
+      engine code and needs its own evaluation (false twos and power) first.
+    - Full runs of the intact-peptide benchmark (mzML), main's code against this one, every
+      stage (private `perbin_bias/benchmark`): spectra at K > 1 undeuterated 8.3 % both
+      (100 % the same K), fully deuterated 10.7 to 9.6 % (98.8 % the same), labelled 28.1 to
+      26.8 % (98.2 % the same). The owner found nothing in the window that stands out.
+    - Owner (2026-12-11): the noise model is treated as settled unless a K-independent check
+      fails on a dataset (the scan halves, control sets at two, a planted misfit measured back);
+      a K choice that looks odd is not by itself a reason to reopen it. Known limits written in
+      the guide (noise-model.md "What the model does not cover yet"): the smooth tilt and width
+      (above); spectra read partly attenuated on Waters runs (read two more often since 461;
+      real or not undecided; a study of its own when the owner wants it); controls on another
+      ion (identity, not noise).

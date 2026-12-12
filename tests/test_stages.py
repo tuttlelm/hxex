@@ -16,6 +16,7 @@ from hxex.stages import (
     OFF,
     OUT_OF_DATE,
     STAGES,
+    _code_causes,
     _stage_of,
     current_codes,
     record,
@@ -170,6 +171,40 @@ def test_the_code_of_a_stage(tmp_path, capsys):
     assert st["fit"].state == OUT_OF_DATE and st["fit"].causes[0].startswith(
         "hxex's fitting code differs from the one that made it")
     assert "fits all spectra" in st.run
+
+
+def test_the_shape_misfits_code_reaches_the_population_test_only():
+    """The code that measures the population test's shape misfit (hxex.shape_library) is
+    outside the fitting code: another version of it puts the population test out of date, not
+    the fits; a bundle without a shape misfit (the test off, or its null from the chi-square
+    reference) is not affected."""
+    now = current_codes()
+    band = {"low": 0.0, "high": None, "n": 30, "mean": [0.0, 0.0, 0.0],
+            "variances": [0.0, 0.0, 0.0], "perbin_sd": 0.01, "excess_sd": 0.01}
+    manifest = {"configs": {"population_test": {"simulations": 20}},
+                "noise_curve": {"shape": {"n_controls": 30, "bands": [band]}},
+                "stages": {"population_test": {"shape": "0" * 16}}}
+
+    def causes_of(m):
+        causes = {s: [] for s in STAGES}
+        facts: dict = {}
+        _code_causes(m, record(m), causes, [], facts)
+        return causes, facts
+
+    rec = record(manifest)
+    assert rec["population_test"]["shape"] == "0" * 16
+    assert record(manifest, {"shape": now["shape"]})["population_test"]["shape"] == now["shape"]
+    causes, facts = causes_of(manifest)
+    assert causes["population_test"] == ["another version of hxex's shape-misfit code measured "
+                                         "its shape misfit"] and facts["shape_code"]
+    assert not any("shape" in c for s in STAGES if s != "population_test" for c in causes[s])
+    manifest["stages"]["population_test"]["shape"] = now["shape"]
+    assert causes_of(manifest)[0]["population_test"] == []
+    del manifest["stages"]  # made before the code was recorded
+    assert causes_of(manifest)[0]["population_test"] == [
+        "its shape misfit measured before hxex recorded its shape-misfit code"]
+    manifest["noise_curve"]["shape"] = None  # no shape misfit: nothing to measure again
+    assert causes_of(manifest)[0]["population_test"] == []
 
 
 def test_info_and_an_analysis_only_project_file(tmp_path, capsys):

@@ -499,9 +499,9 @@ def bundle_noise(picked, meas: Measurements, config: RunConfig, measurement=None
     (:func:`_shape_part`, HISTORY 461): one K = 1 fit of the usable undeuterated and fully
     deuterated controls with the curve's weights gives the pre-summed route its proportional
     term ``c`` (:func:`hxex.misfit.presummed_c`), the shape misfit by brightness band the
-    population test's null draws (:func:`hxex.misfit.shape_library`, measured beyond the full
-    curve) and the dependability record of what was measured and what stood in
-    (:func:`hxex.dependability.dependability`)."""
+    population test's null draws (:func:`hxex.shape_library.shape_library`, measured beyond the
+    full curve and sized as before the controls' fits) and the dependability record of what
+    was measured and what stood in (:func:`hxex.dependability.dependability`)."""
     from .analysis.screening import THRESHOLDS
     from .io.mzml import kinetics_spectra, reduced_files, scan_spectrum_keys
     from .noise import ControlsNoise, controls_noise, file_noise, median_b1
@@ -625,7 +625,8 @@ def _shape_part(curve, picked, meas: Measurements, config: RunConfig, files, mea
     file's curve, the proportional term ``c`` of the pre-summed route from their residual
     beyond counting (:func:`hxex.misfit.presummed_c`; NaN, the ``c = 0`` fallback, when no
     group of bins is bright enough), (2) the shape misfit by brightness band measured beyond
-    the full curve with that ``c`` (:func:`hxex.misfit.shape_library`), what the population
+    the full curve with that ``c`` (:func:`hxex.shape_library.shape_library`, allowing for the
+    share of it the K = 1 fits and the smooth fit take), what the population
     test's null draws, and (3) the dependability record (:func:`hxex.dependability.dependability`);
     the sixth check, the control sets, is added at the run's end (:func:`_dependability_part`).
     The shape misfit is measured only when the population test simulates its null (its one
@@ -635,9 +636,10 @@ def _shape_part(curve, picked, meas: Measurements, config: RunConfig, files, mea
     from .dependability import dependability, not_needed
     from .fit import fit_models
     from .fit.measurements import ion_identity
-    from .misfit import presummed_c, shape_library
+    from .misfit import presummed_c
     from .noise import bin_noise
     from .population_test import scaled_prediction
+    from .shape_library import k1_jacobian, shape_library
     from .spectra import FULLDEUT
 
     role = np.asarray(meas.role, dtype=object)
@@ -683,6 +685,7 @@ def _shape_part(curve, picked, meas: Measurements, config: RunConfig, files, mea
         return dataclasses.replace(curve, dependability=dependability(curve, None))
     fit_cfg = dataclasses.replace(config.fit, k_min=1, k_max=1, screen=False)
     pred: list[np.ndarray] = []
+    jac: list[np.ndarray] = []  # the K = 1 fits' derivatives: the library allows for their share
     for start in range(0, len(idx), _SHAPE_CHUNK):
         check_cancel(cancel)
         part = idx[start:start + _SHAPE_CHUNK]
@@ -691,6 +694,8 @@ def _shape_part(curve, picked, meas: Measurements, config: RunConfig, files, mea
         fitted = fit_models(sub, fit_cfg, noise_curve=curve, cancel=cancel)
         for j, p in enumerate(scaled_prediction(sub, fitted, np.arange(len(sub)), 1)):
             pred.append(p * float(fitted.obs_scale[j]))
+        if library_needed:
+            jac += k1_jacobian(sub, fitted, np.arange(len(sub)))
     obs = [np.asarray(meas.observed[i], dtype=np.float64) for i in idx]
     charge = meas.charges()[idx]
     names = names_all[idx]
@@ -715,7 +720,11 @@ def _shape_part(curve, picked, meas: Measurements, config: RunConfig, files, mea
         return dataclasses.replace(curve, dependability=dependability(curve, None, off=True,
                                                                       null=null))
     var = bin_noise(obs, charge, curve, files=names).variances(pred)
-    library = shape_library(obs, pred, var, [ion_identity(r) for r in meas.random_id[idx]])
+    # the counting expected at the fitted value (the weights take the proportional term at
+    # the observed one): what the controls' residuals carry beside the misfit
+    counting = bin_noise(pred, charge, curve, files=names).variances(pred)
+    library = shape_library(obs, pred, var, [ion_identity(r) for r in meas.random_id[idx]],
+                            jacobians=jac, counting=counting)
     checks = dependability(curve, library)
     sizes = [np.sqrt(sum(b.variances)) for b in library.bands if b.state == "measured"]
     log.info("shape misfit measured from %d controls in %d brightness band%s%s: applied to "
@@ -2533,6 +2542,7 @@ def resume_bootstrap(
         # the code that made the bundle's picking and correction, kept unless made again here
         made = stage_record(b.manifest)
         stage_code = {k: made[k]["code"] for k in ("pick", "correction")}
+        stage_code["shape"] = made["population_test"].get("shape")  # the library is kept
     if testing:
         log.info("%s: %s the population test (%d simulations per spectrum and step); the "
                  "reading, the picking and the fits are kept", path,

@@ -130,7 +130,10 @@ against spectra made from its one-population fit with the noise *and* that misfi
   wide from the dimmest control up, widened where needed so that each holds at least twenty
   controls): per band *hxex* records the typical shape, how much it varies from spectrum
   to spectrum beyond the noise, how much of that variation an ion's replicates have in
-  common (the **shared share**), and the size of the bin-by-bin leftover.
+  common (the **shared share**), and the size of the bin-by-bin leftover. A control's
+  one-population fit, and the smooth shapes drawn through what it leaves, each take up part of
+  a bin-by-bin leftover, so the leftover is sized as it was before those fits took their part
+  (its size read from what remains would come out about half too small, or as nothing).
 - The test then draws each spectrum's twenty one-population copies with the misfit of its
   band, so that a flattened top of the size the run's controls show is not taken for a second
   population, while a departure larger than that still is. The replicates of one ion draw
@@ -157,6 +160,9 @@ its chi-square reference (`null = "chi_square"`, as in the `quick` preset), `hxe
 it and `hxex info` says `shape misfit  not measured: not needed (population test is off)` or
 `(population test is using the chi-square reference)`; the fits are the same either way.
 Turning the simulated test on later measures it on the next `hxex run`, which keeps the fits.
+So does a new version of *hxex* that changes only how the misfit is measured: the next
+`hxex run` measures it again, keeps the fits, and makes the population test again if the
+misfit moved.
 
 ## What `hxex info` shows
 
@@ -238,6 +244,29 @@ The two states that read like warnings, `proportional_noise_fallback` and
 `controls_two_raised`, are listed in [the flags dictionary](flags.md) and repeated by
 `hxex analyse` and the window's Analysis page, since they change how the comparisons'
 p-values and errors should be read.
+
+## What the model does not cover yet
+
+The noise model is judged by checks that do not depend on how many populations a fit chose:
+whether the error bars match the difference between a spectrum's two halves of scans, how
+often control sets read two populations, and whether a misfit planted in simulated controls is
+measured back at its true size. It passes them on the datasets tried so far. Three things it
+does not cover, and how to read results where they matter:
+
+- **A tilt or a widening of the whole envelope.** A one-population fit takes up nearly all
+  of a tilt or a change in width, so the run cannot tell how large they were before the fit,
+  and the test's copies end up with almost none of them. A peptide whose controls are tilted
+  or widened more than usual can therefore read two populations where it has one. When the
+  same peptide's undeuterated or fully deuterated controls also read two, suspect this first.
+- **Waters runs read partly attenuated.** On some Waters instruments the brightest peaks are
+  read through an attenuated channel and the rest are not. A spectrum whose tallest peaks were
+  attenuated and whose other peaks were not reads two populations more often than one read
+  entirely one way or the other; whether those second populations are real is not known yet.
+  Give a second population found only in the brightest replicates of such a run less weight
+  than one found in every replicate.
+- **Peaks of another ion.** Controls that sit on another ion's peaks raise the share of
+  control sets at two (the `controls_two_raised` check above). That is not noise: the
+  identity checks (`other_ion`, `off_mz`) are the place to look.
 
 ## Switching back to one level per spectrum
 

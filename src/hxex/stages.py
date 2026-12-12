@@ -69,18 +69,21 @@ _CONTROL_STAGES = {"undeut_at": ("pick", "noise"), "undeut_marked": ("pick", "no
 # --- the record --------------------------------------------------------------------------------
 
 def current_codes() -> dict[str, str]:
-    """The fingerprints of the code of each stage in this hxex (:mod:`hxex._engine`)."""
+    """The fingerprints of the code of each stage in this hxex (:mod:`hxex._engine`), and
+    ``shape``: of the code that measures the population test's shape misfit (recorded with the
+    population test, HISTORY 475)."""
     from ._engine import (
         correction_fingerprint,
         engine_fingerprint,
         picking_fingerprint,
         reader_fingerprint,
+        shape_fingerprint,
     )
 
     engine = engine_fingerprint()
     return {"read": reader_fingerprint(), "pick": picking_fingerprint(), "noise": engine,
             "fit": engine, "population_test": engine, "correction": correction_fingerprint(),
-            "bootstrap": engine}
+            "bootstrap": engine, "shape": shape_fingerprint()}
 
 
 def record(manifest: Mapping, codes: Mapping[str, str | None] | None = None) -> dict:
@@ -98,6 +101,7 @@ def record(manifest: Mapping, codes: Mapping[str, str | None] | None = None) -> 
     engine = None if made.get("mixed") else made.get("engine")
     known = {k: (v or {}).get("code") for k, v in (manifest.get("stages") or {}).items()
              if isinstance(v, Mapping)}
+    known["shape"] = ((manifest.get("stages") or {}).get("population_test") or {}).get("shape")
     known.update({k: v for k, v in (codes or {}).items() if v is not None})
     pending = set(manifest.get("pending") or ())
 
@@ -110,9 +114,11 @@ def record(manifest: Mapping, codes: Mapping[str, str | None] | None = None) -> 
         "noise": entry(engine, manifest.get("noise_curve") is not None),
         "fit": entry(engine),
         # a stage the bundle waits for has no settings in it yet: pending, not off
-        "population_test": entry(engine, configs.get("population_test") is not None
-                                 or "population_test" in pending,
-                                 "population_test" in pending),
+        "population_test": {**entry(engine, configs.get("population_test") is not None
+                                    or "population_test" in pending,
+                                    "population_test" in pending),
+                            # the code that measured the null's shape misfit (HISTORY 475)
+                            "shape": known.get("shape")},
         "correction": entry(known.get("correction"), configs.get("controls") is not None
                             or configs.get("quality") is not None),
         "bootstrap": entry(engine, configs.get("bootstrap") is not None or "bootstrap" in pending,
@@ -397,6 +403,22 @@ def _code_causes(manifest, rec, causes, notes, facts) -> None:
             causes[stage].append(f"made before hxex recorded its {what} code")
         elif code != now[stage]:
             causes[stage].append(f"another version of hxex's {what} code made it")
+    # the shape misfit the population test's null draws: measured again, the fits kept
+    if rec["population_test"]["state"] != "off" and _has_library(manifest):
+        code = rec["population_test"].get("shape")
+        if code is None:
+            causes["population_test"].append("its shape misfit measured before hxex recorded "
+                                             "its shape-misfit code")
+            facts["shape_code"] = True
+        elif code != now["shape"]:
+            causes["population_test"].append("another version of hxex's shape-misfit code "
+                                             "measured its shape misfit")
+            facts["shape_code"] = True
+
+
+def _has_library(manifest: Mapping) -> bool:
+    """Whether the bundle holds a shape misfit the population test's null draws."""
+    return bool(((manifest.get("noise_curve") or {}).get("shape") or {}).get("bands"))
 
 
 def _setting_causes(project, held: dict, given, causes, facts) -> None:
@@ -692,7 +714,14 @@ def plan_parts(project, manifest: Mapping, standing_: Standing,
         say("fit", text)
         if "fit" in changed:
             say("fit", f"fits missing K (k_max {project.run.fit.k_max})")
-        if testing and (standing_["population_test"].state != DONE or "fit" in changed):
+        test_causes = [c for c in standing_["population_test"].causes
+                       if "shape-misfit code" not in c]
+        if testing and facts.get("shape_code") and not test_causes and "fit" not in changed:
+            from .reuse import CURVE_SHARE
+
+            say("population_test", "measures the shape misfit again and runs population test "
+                f"if it moves by more than {100 * CURVE_SHARE:g} %")
+        elif testing and (standing_["population_test"].state != DONE or "fit" in changed):
             say("population_test", "runs population test")
         elif testing:
             say("population_test", "keeps population test")
