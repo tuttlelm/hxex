@@ -189,3 +189,48 @@ def test_a_run_records_the_assessment_and_the_analysis_recomputes_it(tmp_path):
     assert again.deamidation is None
     assert analysis_controls(results, {"deamidation_min_share": 0.5},
                              quiet=True).deamidation is not None
+
+
+def test_recomputed_controls_log_the_assessment_once_per_sample(tmp_path, monkeypatch, caplog):
+    """The analysis recomputes the controls quietly many times (the set tests, the Run tab's
+    check, the Results page), on one Results object or several: the deamidation lines are held
+    with the controls' own and shown once, for the first caller that is not quiet."""
+    import logging
+
+    import hxex
+    import hxex.deamidation as deamidation
+    from hxex.analysis import analysis_controls
+    from hxex.pipeline import run
+    from test_run import config, raw_spectra
+
+    run(raw_spectra(n_series=2), config(controls=ON, bootstrap=None), out=tmp_path / "b")
+    real = deamidation.deamidation_from_picked
+
+    def logged(picked, *args, **kwargs):
+        for s in sorted(set(np.asarray(picked.sample).astype(str))):
+            logging.getLogger("hxex.deamidation").info("deamidation: sample %s, assessed", s)
+        return real(picked, *args, **kwargs)
+
+    monkeypatch.setattr(deamidation, "deamidation_from_picked", logged)
+    change = {"deamidation_min_share": 0.5}
+
+    def lines():
+        return [r.getMessage() for r in caplog.records
+                if r.getMessage().startswith("deamidation: sample")]
+
+    with caplog.at_level(logging.INFO, logger="hxex"):
+        one = hxex.load_results(tmp_path / "b")
+        for _ in range(3):
+            analysis_controls(one, change, quiet=True)
+        assert lines() == []
+        analysis_controls(one, change)
+        analysis_controls(one, change)
+        assert lines() == ["deamidation: sample S, assessed"]
+
+        caplog.clear()
+        first, second = hxex.load_results(tmp_path / "b"), hxex.load_results(tmp_path / "b")
+        analysis_controls(first, change, quiet=True)
+        analysis_controls(second, change, quiet=True)
+        assert lines() == []
+        analysis_controls(second, change)
+        assert lines() == ["deamidation: sample S, assessed"]

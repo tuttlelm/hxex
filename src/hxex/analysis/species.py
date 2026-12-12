@@ -403,11 +403,12 @@ _RECOMPUTED: dict[tuple, tuple[weakref.ref, Any, list]] = {}
 
 
 @contextlib.contextmanager
-def _held(name: str, records: list | None):
-    """Hold the records this thread logs on logger ``name`` in ``records`` (other threads'
-    pass); None: nothing held. A quiet recomputation of the controls keeps its lines for the
-    first caller that is not quiet, so a run does not repeat the controls' summary each time it
-    works out the analysis's controls, and an analysis still shows it once (2026-11-11)."""
+def _held(names: tuple[str, ...], records: list | None):
+    """Hold the records this thread logs on the loggers ``names`` in ``records`` (other
+    threads' pass); None: nothing held. A quiet recomputation of the controls keeps its lines
+    (the controls' and the deamidation assessment's) for the first caller that is not quiet, so
+    a run does not repeat the controls' summary each time it works out the analysis's controls,
+    and an analysis still shows it once (2026-11-11; the deamidation lines too, 2026-12-12)."""
     if records is None:
         yield
         return
@@ -419,12 +420,14 @@ def _held(name: str, records: list | None):
         records.append(record)
         return False
 
-    logger = logging.getLogger(name)
-    logger.addFilter(hold)
+    loggers = [logging.getLogger(name) for name in names]
+    for logger in loggers:
+        logger.addFilter(hold)
     try:
         yield
     finally:
-        logger.removeFilter(hold)
+        for logger in loggers:
+            logger.removeFilter(hold)
 
 
 def _replay(records: list) -> None:
@@ -514,18 +517,18 @@ def analysis_controls(results, changes: Mapping[str, Any] | None = None, *, quie
             rules=picker.amide_rules if picker is not None else None,
             registry=results.settings.run.registry if run is not None else None,
             fragments=scan_fragments)
-    deamidation = None
-    if config.deamidation:
-        if charges is None:
-            log.warning("deamidation: not assessed (the bundle has no picked table)")
-        else:
-            from ..deamidation import deamidation_from_picked
-            deamidation = deamidation_from_picked(
-                results.binned, fit.spectrum_id, fit.role, usable & ~screened, charges,
-                residues, min_share=config.deamidation_min_share,
-                registry=results.settings.run.registry if run is not None else None)
     held: list = []
-    with _held("hxex.controls", held if quiet else None):
+    with _held((__name__, "hxex.controls", "hxex.deamidation"), held if quiet else None):
+        deamidation = None
+        if config.deamidation:
+            if charges is None:
+                log.warning("deamidation: not assessed (the bundle has no picked table)")
+            else:
+                from ..deamidation import deamidation_from_picked
+                deamidation = deamidation_from_picked(
+                    results.binned, fit.spectrum_id, fit.role, usable & ~screened, charges,
+                    residues, min_share=config.deamidation_min_share,
+                    registry=results.settings.run.registry if run is not None else None)
         out = fit_controls(fit, _site_counts(results), config, usable=usable, rates=rates,
                            rt=rt, groups=groups, charges=charges, uncorrected=fragments,
                            screened=screened if n_screened else None, residues=residues,
