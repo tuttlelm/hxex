@@ -35,7 +35,7 @@ from test_mzml import time_course, write_mzml
 RELEASE = "9.9.1 (abc1234)"
 
 _FAKE = '''
-import shutil, sys
+import os, shutil, sys, time
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
@@ -53,8 +53,11 @@ if "--help" in args:
     print("Usage: msconvert [options] <input files>\\n\\nProteoWizard release: %s\\n" % RELEASE)
     sys.exit(0)
 raw, out = Path(args[0]), Path(args[args.index("-o") + 1])
-with open(here / "calls.log", "a") as f:
-    f.write(raw.name + " " + " ".join(args[1:]) + "\\n")
+# one file per call: two calls at once appending to one file can lose a line on Windows
+# (append there is a seek to the end, then a write)
+(here / "calls").mkdir(exist_ok=True)
+(here / "calls" / f"{time.time_ns():020d}_{os.getpid()}.txt").write_text(
+    raw.name + " " + " ".join(args[1:]))
 if (raw / "_fail").exists():
     print("Error: something about this folder went wrong")
     sys.exit(3)
@@ -63,7 +66,7 @@ shutil.copyfile(raw / "_inside.mzML", out / (raw.stem + ".mzML"))
 
 
 def fake_msconvert(folder: Path) -> Path:
-    """A stand-in msconvert (and docker) program in ``folder``; its calls go to calls.log."""
+    """A stand-in msconvert (and docker) program in ``folder``; one file per call in calls/."""
     folder.mkdir(parents=True, exist_ok=True)
     script = folder / "fake_msconvert.py"
     script.write_text(_FAKE.replace("%s\\n\" % RELEASE", RELEASE + "\\n\""))
@@ -78,8 +81,8 @@ def fake_msconvert(folder: Path) -> Path:
 
 
 def calls(program: Path) -> list[str]:
-    log = program.parent / "calls.log"
-    return log.read_text().splitlines() if log.is_file() else []
+    folder = program.parent / "calls"
+    return [f.read_text() for f in sorted(folder.glob("*.txt"))] if folder.is_dir() else []
 
 
 def waters_folder(path: Path, n: int = 6) -> Path:

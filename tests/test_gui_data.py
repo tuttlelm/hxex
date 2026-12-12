@@ -423,12 +423,18 @@ def test_gathered_rows_and_drawn_figures_are_kept_until_the_analysis_changes(qtb
     page = window.analysis_page
     window.tabs.setCurrentWidget(page)
     window.show()
-    page.compute()
-    qtbot.waitUntil(lambda: page.outputs is not None and not page.computing, timeout=120000)
+    # the computed analysis selects the first kind with figures and draws it: wait for that
+    # drawing (selecting the item already current draws nothing; as in
+    # test_a_kind_selected_gathers_every_figures_rows)
+    with qtbot.waitSignal(page.panel.drawn, timeout=120000):
+        page.compute()
+        qtbot.waitUntil(lambda: page.outputs is not None and not page.computing,
+                        timeout=120000)
     coverage = page._leaf_items["Summary\x1fcoverage"]
     other = page._leaf_items["Summary\x1fredundancy_resolution"]
-    with qtbot.waitSignal(page.panel.drawn, timeout=60000):
-        page.list.setCurrentItem(coverage)
+    if page.list.currentItem() is not coverage:
+        with qtbot.waitSignal(page.panel.drawn, timeout=60000):
+            page.list.setCurrentItem(coverage)
     page.every_figure.setChecked(True)
     page.views.setCurrentWidget(page.data)
     qtbot.waitUntil(lambda: page.data.model.columns[:1] == ["figure"], timeout=60000)
