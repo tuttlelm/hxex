@@ -13011,3 +13011,23 @@ CSVs or mzML if wanted.
       tell a width the replicates share from the widening a second population causes.
     - Not built: the draw trades power for false twos at a poor rate. The guide's known limit
       stays (noise-model.md "What the model does not cover yet").
+
+477. **The population test (set)'s K shown where it differs from the spectrum's own
+    (owner, 2026-12-02 and 2026-12-12; display only, no result changes).** The owner found the
+    set's K "a fairly hidden selection": a spectrum whose replicates each read one population
+    while their set reads two showed it only in the tree's K column and in two plain lines of
+    one panel's title, and the review panel's K list said only "the fit's choice (K=1)". In the
+    current benchmark bundle 3,761 of 27,693 spectra have a set K other than their own.
+    - Fits at each K: the panel at the set's K is framed in dark teal (`overview.SET_FRAME`,
+      #01665E: no population, fit, or sample colour, and not the red/blue of direction; drafts
+      in purple, teal, and gold, the owner chose teal: "subtle is okay"), its title bold and
+      first "selected by the population test (set)"; the spectrum's own K keeps its black
+      frame; a legend under the panels names both frames ("K of this spectrum (self)", "K of
+      its set (set): used by the analysis") wherever a teal frame is drawn.
+    - Review panel: the K list's first entry reads "the fit's choice (K=1 self, K=2 set)" where
+      they differ, and a line under it says "Population test (set): K = 2. The analysis uses
+      the set's K; choosing K = 1 here takes this spectrum out of the set test" (true:
+      `set_test.review_one` keeps review_K = 1 spectra out of their set's test); with several
+      spectra, for how many of them. The line follows a decision (`ReviewPanel.sets_changed`).
+    - Not done: the three-against-one step that goes with it in the owner's note (draw the
+      benchmark's 42 sets first; private plans/set_selection_visibility.md).

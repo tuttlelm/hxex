@@ -2074,6 +2074,7 @@ class ResultsWorkspace(QWidget):
             return
         self.left_bar.hide()
         self.left, self.sets = left, sets
+        self.review.sets_changed()  # the K choice names the set's K
         if self.list.rows:
             self.list.update_rows([
                 {**row, "left_out": left[row["_index"]] if left else "",

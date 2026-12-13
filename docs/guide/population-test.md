@@ -97,9 +97,14 @@ analysis, takes the set's. Where they differ, *hxex* writes both:
 - the window's results tree writes the spectrum's K as `K = 1 (self), K = 2 (set)` (hover it for the
   set's chance), and the time point's row ends with `(set 2)` when one of its replicates
   differs;
-- the [fits at each K](gui.md) panel at the set's number adds the line "population test (set)
-  p-value 6.9e-04 < 0.01: K = 1 (self), K = 2 (set)", beside the spectrum's own "population
-  test (self)" line.
+- the [fits at each K](gui.md) panel at the set's number is framed in teal, beside the black
+  frame of the spectrum's own K, and starts with "selected by the population test (set)",
+  followed by the line "population test (set) p-value 6.9e-04 < 0.01: K = 1 (self), K = 2
+  (set)"; a legend under the panels names the two frames;
+- the window's review panel says "the fit's choice (K=1 self, K=2 set)" in its K list, and
+  under it "Population test (set): K = 2. The analysis uses the set's K; choosing K = 1 here
+  takes this spectrum out of the set test." A spectrum you set to K = 1 in the review leaves
+  its set's test.
 
 The sets are the ones `hxex analyse` tests, so they follow the analysis settings: the spectra
 the review rejected, the spectra `[analysis.filters]` leave out, and the times

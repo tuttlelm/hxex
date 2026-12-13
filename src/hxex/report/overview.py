@@ -27,6 +27,11 @@ FALLBACK_REASONS = ("m0_missing", "m0_high", "fd_missing", "retention_low",
 QUALITY_FLAGS = FLAG_NAMES
 GOOD = "#999999"  # unflagged points and measured controls
 NOTE = "#c4c4c4"  # control notes: the control stays in use
+# the frame of the panel at the population test (set)'s K where it differs from the spectrum's
+# own (black frame): a colour no population, fit, sample, or red/blue direction uses (owner,
+# 2026-12-02: the set's choice was "a fairly hidden selection")
+SET_FRAME = "#01665E"
+FRAME_WIDTH = 2.0
 LIMIT_TEXT = {"color": FIT_COLOR, "fontsize": 7, "rotation": 90, "va": "top"}
 
 # What the overview's bars are called on the figure: short words close to the flag names of the
@@ -379,6 +384,7 @@ def plot_k_comparisons(
         raxes = np.full(axes.shape, None, dtype=object)
     kwargs.setdefault("legend", False)
     room = max(1.0, cell[0] - 0.8)  # the width a panel's title may take (a long label wraps)
+    framed_set = False
     for r, (sid, d) in enumerate(zip(spectrum_ids, rows, strict=True)):
         fitted = {k: bool(results.fit.fitted(k)[d["index"]]) for k in ks}
         lead = f"{labels[r]}: " if many else ""
@@ -404,6 +410,9 @@ def plot_k_comparisons(
                           residual=rax is not None, rax=rax, **kwargs)
             _legend_below(ax, many, rax)
             marks = []
+            set_k = _set_choice(d)
+            if k == set_k:  # first: the K the analysis uses
+                marks.append("selected by the population test (set)")
             if k == d["selected"]:
                 if d["test"] is not None and d["test"]["by"]:
                     marks.append("selected by the population test (self)")
@@ -425,10 +434,15 @@ def plot_k_comparisons(
                                             ([", ".join(marks)] if marks else []) + notes)
                                     + f"{lead}K={k}   loss {d['nll'][j]:.4g}   {score_text}",
                                     room, 8), fontsize=8,
-                         fontweight="bold" if k == d["effective"] else "normal")
+                         fontweight="bold" if k in (d["effective"], set_k) else "normal")
             if k == d["effective"]:
                 for spine in ax.spines.values():
-                    spine.set_linewidth(2.0)
+                    spine.set_linewidth(FRAME_WIDTH)
+            elif k == set_k:
+                for spine in ax.spines.values():
+                    spine.set_linewidth(FRAME_WIDTH)
+                    spine.set_edgecolor(SET_FRAME)
+                framed_set = True
     if residual:  # one axis label per row, as the shared spectra have (fig.subplots' rule)
         for ax, rax in zip(axes[:, 1:].flat, raxes[:, 1:].flat, strict=True):
             for a in (ax, rax):
@@ -438,14 +452,36 @@ def plot_k_comparisons(
             ax.tick_params(labelbottom=False)
     if title is not None:
         fig.suptitle(wrap_title(title, fig.get_figwidth() - 0.4, 9), fontsize=9)
+    layers = []
     if many:  # the layers, once for the page (from the panel naming the most)
         named = max((ax.get_legend_handles_labels() for ax in axes.flat), key=lambda h: len(h[1]))
         layers = [(h, lab) for h, lab in zip(*named, strict=True) if not lab.startswith("pop ")]
-        if layers:
-            fig.legend([h for h, _ in layers], [lab for _, lab in layers],
-                       loc="outside lower center", ncol=min(len(layers), 5), fontsize=7,
-                       frameon=False)
+    if framed_set:  # what the two frames mean, where both kinds are drawn
+        layers += frame_legend()
+    if layers:
+        fig.legend([h for h, _ in layers], [lab for _, lab in layers],
+                   loc="outside lower center", ncol=min(len(layers), 5), fontsize=7,
+                   frameon=False)
     return fig
+
+
+def _set_choice(d: dict) -> int | None:
+    """The population test (set)'s K where it differs from the spectrum's K in effect (the panel
+    framed in :data:`SET_FRAME`), else None: no set, a set the test held out, or the same K."""
+    t = d.get("set")
+    if t is None or int(t.K) == 0 or int(t.K) == int(d["effective"]):
+        return None
+    return int(t.K)
+
+
+def frame_legend() -> list[tuple]:
+    """The legend entries naming the two frames of a K comparison."""
+    from matplotlib.patches import Patch
+
+    return [(Patch(facecolor="none", edgecolor="black", linewidth=FRAME_WIDTH),
+             "K of this spectrum (self)"),
+            (Patch(facecolor="none", edgecolor=SET_FRAME, linewidth=FRAME_WIDTH),
+             "K of its set (set): used by the analysis")]
 
 
 # --- controls overview ----------------------------------------------------------------------

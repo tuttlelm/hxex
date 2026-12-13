@@ -371,8 +371,10 @@ much fit from a population it does not have; values far below 0.01 only mean far
 noise alone produced (see [How it decides](population-test.md#how-it-decides)). A K
 the fit's minimum rules out keeps its ΔBIC, marked `(ruled out)`, so you can see what the
 criterion alone would have chosen. Where the spectrum's set has another number of populations
-than the spectrum, the panel at the set's number adds "population test (set)
-p-value 6.9e-04 < 0.01: K = 1 (self), K = 2 (set)". "(self)" is the test of this spectrum
+than the spectrum, the panel at the set's number is framed in teal (the spectrum's own K keeps
+its black frame), starts with "selected by the population test (set)", and adds "population
+test (set) p-value 6.9e-04 < 0.01: K = 1 (self), K = 2 (set)"; a legend under the panels names
+the two frames. "(self)" is the test of this spectrum
 alone, "(set)" the test of its set, every replicate and charge state of the peptide in its sample at that time,
 which the analysis uses: the spectrum keeps its own K
 (see [When a spectrum and its peptide disagree](population-test.md#when-a-spectrum-and-its-peptide-disagree)).
@@ -703,7 +705,12 @@ it; its figures are those of its first series).
   do the same, so you can review with the arrow keys and those three letters.
 - **K**: the fit's choice, or the number of populations to use (as far as the run fitted);
   with several spectra selected whose K differ, the list reads "(differs between the
-  spectra)" until you choose one for them all.
+  spectra)" until you choose one for them all. With the
+  [population test](population-test.md), where a spectrum's set has another number of
+  populations than the spectrum, the list's first entry names both ("the fit's choice (K=1
+  self, K=2 set)") and a line under it says which K the analysis uses: "Population test (set):
+  K = 2. The analysis uses the set's K; choosing K = 1 here takes this spectrum out of the set
+  test." With several spectra selected, it says for how many of them.
   When no bootstrap was made at the K you choose, **Add the bootstrap (Run)…** runs `hxex
   run`, which brings the results up to date and so adds it. When the run's quick screen
   (`[run.fit] screen`) skipped that K for the spectrum, the spectrum stays at the fit's K, and

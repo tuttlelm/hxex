@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +50,23 @@ STATUS_WORDS = (("", "not reviewed", "U"), ("accepted", "accepted", "A"),
                 ("rejected", "rejected", "R"))
 
 
+def set_line_text(set_ks: Sequence[int], n: int) -> str:
+    """What the review panel says under its K choice: ``set_ks`` the set K of each selected
+    spectrum whose set's K differs from its own, of ``n`` selected; empty where none does."""
+    if not set_ks:
+        return ""
+    ks = sorted(set(set_ks))
+    k_words = f"K = {ks[0]}" if len(ks) == 1 else "K = " + ", ".join(map(str, ks))
+    if n == 1:
+        text = f"Population test (set): {k_words}. The analysis uses the set's K"
+        return text + ("; choosing K = 1 here takes this spectrum out of the set test."
+                       if ks[0] > 1 else ".")
+    text = (f"Population test (set): {k_words} for {len(set_ks)} of these {n} spectra. The "
+            "analysis uses each set's K")
+    return text + ("; choosing K = 1 here takes these spectra out of their set tests."
+                   if min(ks) > 1 else ".")
+
+
 class ReviewPanel(QGroupBox):
     """Decisions on the spectra of the selection. :meth:`show_spectra` sets them; the panel
     emits :attr:`decided` with the positions of the spectra whose decision changed."""
@@ -82,6 +100,11 @@ class ReviewPanel(QGroupBox):
         self.k = QComboBox()
         self.k.setToolTip(tip("the number of populations to use for these spectra (review_K)"))
         self.k.activated.connect(self._k_chosen)
+        # the population test (set)'s K where it differs from the spectra's own, under the K
+        # choice (owner, 2026-12-02: the dropdown made the set's K "a fairly hidden selection")
+        self.set_line = QLabel()
+        self.set_line.setWordWrap(True)
+        self.set_line.hide()
         self.note = QLineEdit()
         self.note.setPlaceholderText("a note (kept with the decision)")
         self.note.editingFinished.connect(self._noted)
@@ -136,14 +159,15 @@ class ReviewPanel(QGroupBox):
         grid.addLayout(status_line, 1, 1)
         grid.addWidget(QLabel("K"), 2, 0)
         grid.addWidget(self.k, 2, 1)
-        grid.addWidget(QLabel("Note"), 3, 0)
-        grid.addWidget(self.note, 3, 1)
-        grid.addWidget(self.message, 4, 0, 1, 2)
+        grid.addWidget(self.set_line, 3, 1)
+        grid.addWidget(QLabel("Note"), 4, 0)
+        grid.addWidget(self.note, 4, 1)
+        grid.addWidget(self.message, 5, 0, 1, 2)
         buttons = QHBoxLayout()
         buttons.addWidget(self.retry)
         buttons.addWidget(self.resume)
         buttons.addStretch()
-        grid.addLayout(buttons, 5, 0, 1, 2)
+        grid.addLayout(buttons, 6, 0, 1, 2)
         # where the whole table is: a "?" on the title line, at its right (owner, 2026-11-17)
         self.table_help = TableHelpButton(self)
         self.show_spectra([], "")
@@ -278,6 +302,7 @@ class ReviewPanel(QGroupBox):
         self.note.setText("")
         self._shown_note = ""
         self.flags.show_flags(flag_items(results, self.rows), len(self.rows))
+        self._show_set_line()
         if results is None or not self.rows:
             self.k.blockSignals(False)
             self.note.blockSignals(False)
@@ -290,8 +315,11 @@ class ReviewPanel(QGroupBox):
                 b.setChecked(b.property("status") == value)
         chosen = {self._chosen_k(i) for i in self.rows}
         fit_k = {int(results.fit.selected_K[i]) for i in self.rows}
-        self.k.addItem("the fit's choice" + (f" (K={next(iter(fit_k))})" if len(fit_k) == 1
-                                             else ""), None)
+        set_k = {self._set_k(i) for i in self.rows}
+        own = f"K={next(iter(fit_k))}" if len(fit_k) == 1 else ""
+        if own and len(set_k) == 1 and next(iter(set_k)) not in (0, *fit_k):
+            own += f" self, K={next(iter(set_k))} set"  # still the spectrum's own K
+        self.k.addItem("the fit's choice" + (f" ({own})" if own else ""), None)
         # a spectrum fitted through the instrument's per-scan cut is fitted up to the K the
         # cut allows (K = 1 unless the population test's null is drawn through the cut; PLAN
         # Next steps 24): the K up to it are offered, and the item says why
@@ -361,6 +389,40 @@ class ReviewPanel(QGroupBox):
         ids = [str(self.workspace.results.fit.spectrum_id[i]) for i in self.rows]
         held = self._bundle_notes()
         return bool(ids) and all(held.get(sid) == note for sid in ids)
+
+    def _set_k(self, i: int) -> int:
+        """The population test (set)'s K for the spectrum at position ``i``: 0 without the test,
+        or where the set's sets are not known yet, or the test held every spectrum out."""
+        sets = getattr(self.workspace, "sets", None)
+        found = sets[i] if sets is not None and i < len(sets) else None
+        return int(found.K) if found is not None else 0
+
+    def _own_k(self, i: int) -> int:
+        """The K in effect for the spectrum at position ``i``: the reviewer's, else the fit's."""
+        chosen = self._chosen_k(i)
+        return int(chosen) if chosen else int(self.workspace.results.fit.selected_K[i])
+
+    def _show_set_line(self) -> None:
+        """The line under the K choice where the population test (set) gives another number of
+        populations than the spectra's own: the analysis uses the set's, and a review K of 1
+        takes a spectrum out of its set's test (:func:`hxex.analysis.set_test.review_one`)."""
+        text = set_line_text(*self._set_differences()) if self.workspace.results is not None \
+            else ""
+        self.set_line.setText(text)
+        self.set_line.setVisible(bool(text))
+
+    def _set_differences(self) -> tuple[list[int], int]:
+        """The set K of each selected spectrum whose set's K differs from its own, and how many
+        spectra are selected."""
+        if self.workspace.results is None:
+            return [], 0
+        differ = [k for i in self.rows if (k := self._set_k(i)) and k != self._own_k(i)]
+        return differ, len(self.rows)
+
+    def sets_changed(self) -> None:
+        """The sets' K worked out again (after a decision): the K choice and its line follow."""
+        if self.rows:
+            self._show_values()
 
     def _note_of(self, i: int) -> str:
         review = self.workspace.results.review
