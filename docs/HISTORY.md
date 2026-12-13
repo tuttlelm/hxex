@@ -13031,3 +13031,27 @@ CSVs or mzML if wanted.
       spectra, for how many of them. The line follows a decision (`ReviewPanel.sets_changed`).
     - Not done: the three-against-one step that goes with it in the owner's note (draw the
       benchmark's 42 sets first; private plans/set_selection_visibility.md).
+
+478. **The Orbitrap digest's control sets at two are mostly other species, unseen by any
+    flag (2026-12-12; scratch only, no code change).** HISTORY 463 and 475 said the digest's raised
+    control sets at two through the per-scan cut (undeuterated 8.7 %, fully deuterated 11.3 %;
+    Q-TOF datasets about 1-2 %) were other species on the peptides' peaks. Nobody had checked.
+    - K-independent check from the apex m/z of every picked bin against the spectrum's own offset:
+      the peptide's own peaks sit within 1-3 ppm, shrinking with intensity; the second
+      populations' bins are spread over the +-10 ppm picking window (undeuterated foreign bins
+      median 5 ppm from the offset against 0.8 ppm for own bins of the same intensity). 23 of 28
+      undeuterated and 33 of 44 fully deuterated sets at two rest on such off-grid populations;
+      without them the rates are 1.7 and 3.1 %, near the Q-TOF datasets'.
+    - None of hxex's checks sees them: the peak claims judge only the peptide table's ions, the m/z
+      check and the identification runs look at the monoisotopic region, `screen_off_position` at
+      the five lowest bins, `screen_beyond_reach` beyond the envelope.
+    - The rest: about a third of the fully deuterated spectra at two are the peptide's own envelope
+      with a low-side tail (shape, every bin on the grid); 4 undeuterated sets on the grid.
+    - The two undeuterated injections' replicate calibration of 0.1-0.2 is the fit at its 0 D
+      bound (79 % of the means below 0.05 D); pairs off the bound read 1.42. Scan halves through
+      the cut: K = 1 errors 0.6-0.8 (somewhat too large), K = 2 position errors about twice too
+      large, share errors about right: no failed check, so the noise model stays as it is.
+    - Not built (owner): a per-spectrum off-grid score, as a flag or to leave such controls out
+      of the control-set rate, until it is shown to be actionable (it is as high in many sets at
+      one as at two). Next, in its own evaluation: an apex tolerance by intensity at the picking
+      (PLAN 31 step 7k's guarded tolerance), Orbitrap first.
