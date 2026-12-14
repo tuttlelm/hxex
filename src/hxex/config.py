@@ -1746,15 +1746,17 @@ def _pooled_needs_sample(base, data_dir) -> None:
                            "by its folder")
 
 
-def folder_entries(project: Project):
+def folder_entries(project: Project, *, warn: bool = True):
     """The entries of a folder-format project: those of the peptide table when it names one
     (pyHXExpress's metadf: file, sample, peptide, ...), else those found in ``data_dir`` by file
-    name."""
+    name. ``warn`` False: the scan's warnings (folders and FASTA files that do not pair up, a
+    mutant's substitutions, folders skipped) are not logged, for the scans that only compare
+    what a read depends on (:func:`hxex.stored_read.read_plan`): one command says them once."""
     from .io import read_peptide_table, scan
 
     inp = project.input
     if inp.peptides is not None:
-        entries = read_peptide_table(inp.peptides)
+        entries = read_peptide_table(inp.peptides, warn=warn)
         if inp.format == "pooled" and inp.data_dir is not None:
             from .io.pooled import nest_table_entries
             entries = nest_table_entries(entries, inp.data_dir)
@@ -1762,7 +1764,7 @@ def folder_entries(project: Project):
     return scan(inp.data_dir, inp.format, samples=inp.samples,
                 peptide_ranges=inp.peptide_ranges, peptide_region=inp.peptide_region,
                 sample=inp.sample,
-                registry=project.run.registry)
+                registry=project.run.registry, warn=warn)
 
 
 
@@ -1865,9 +1867,13 @@ def read_input(
     progress: ProgressHook | None = None,
     cancel: CancelHook | None = None,
     again: tuple | None = None,
+    entries: list | None = None,
 ) -> SpectrumSet:
     """The raw spectra the project's ``[input]`` names (recorded, so the read can be
     repeated), with the retention times of ``retention_times`` when it names a table.
+    ``entries`` (folder formats): the project's :func:`folder_entries`, when the command has
+    them already (its warnings said once); else they are found here, once for the read and its
+    plan.
     ``again`` (scan formats: stored spectra of this read and the names of the files to read
     again, :func:`hxex.stored_read.stored_or_again`): only those files are read. With
     ``spectra`` they are the spectra stored by an earlier run (:func:`load_stored_spectra`):
@@ -1888,8 +1894,11 @@ def read_input(
     else:
         from .stored_read import PLAN_KEY, read_plan
 
-        plan = read_plan(project)  # before the read: what it depends on (hxex.stored_read)
-        spectra = _read_input(project, progress=progress, cancel=cancel, again=again)
+        if entries is None and inp.format in FOLDER_FORMATS:
+            entries = folder_entries(project)  # one scan (and its warnings) for both
+        plan = read_plan(project, entries=entries)  # before the read: what it depends on
+        spectra = _read_input(project, progress=progress, cancel=cancel, again=again,
+                              entries=entries)
         if plan is not None:
             spectra = replace(spectra, source={**(spectra.source or {}), PLAN_KEY: plan})
     return after_read(spectra, inp, stored=inp.spectra is not None)
@@ -1932,13 +1941,15 @@ def _with_candidates(spectra: SpectrumSet, inp: InputSettings) -> SpectrumSet:
         raise ProjectError(str(exc)) from exc
 
 
-def _read_input(project: Project, *, progress=None, cancel=None, again=None) -> SpectrumSet:
+def _read_input(project: Project, *, progress=None, cancel=None, again=None,
+                entries=None) -> SpectrumSet:
     inp = project.input
     if inp.format in FOLDER_FORMATS:
         from .io import read_spectra
 
         return read_spectra(
-            folder_entries(project), inp.data_dir, inp.format, project=project.project,
+            folder_entries(project) if entries is None else entries, inp.data_dir,
+            inp.format, project=project.project,
             samples=inp.samples,
             peptide_ranges=inp.peptide_ranges, peptide_region=inp.peptide_region,
             record_paths=inp.record_paths,

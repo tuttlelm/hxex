@@ -30,7 +30,7 @@ from ..chem.modifications import (
     split_termini,
 )
 from ..spectra import PeptideEntry, Spectrum, point_order_key, time_point
-from ._common import clean_spectrum, not_text_error, open_text, to_number
+from ._common import clean_spectrum, not_text_error, open_text, silent, to_number
 from .entries import (
     fasta_name,
     filter_entries,
@@ -79,7 +79,7 @@ def scan_specexport(
     The entries keep the folders' residue numbers. ``warn`` False logs none of the warnings
     (for a second scan of a folder already read).
     """
-    warning = log.warning if warn else _silent
+    warning = log.warning if warn else silent
     root = Path(data_dir)
     fasta = {p.stem: p for p in _fasta_files(root)}
     if not fasta:
@@ -197,10 +197,6 @@ def _base_residues(text: str, registry: ModificationRegistry) -> str | SequenceE
 # 100 to 200 covered) rather than by a shift or another sequence (which leaves few residues in
 # common) when no more than this share of the residues covered differ
 _SUBSTITUTED_SHARE = 1 / 3
-
-
-def _silent(*args, **kwargs) -> None:
-    """A warning not logged."""
 
 
 def _substitutions(differ: Sequence[tuple[str, int, str, str]],

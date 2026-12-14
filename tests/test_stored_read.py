@@ -13,7 +13,7 @@ from hxex import cli
 from hxex.config import load_project, read_input
 from hxex.io import open_bundle, save_spectra
 from hxex.stored_read import PLAN_KEY, stored_spectra_for
-from test_cli import PEPTIDE, mzml_project
+from test_cli import FAST_RUN, PEPTIDE, mzml_project
 from test_io import write_spec
 
 TAKEN = "taking the raw spectra stored in"
@@ -123,7 +123,7 @@ def test_a_bundle_without_a_read_plan_or_spectra_is_read(tmp_path, capsys, monke
 
     path = mzml_project(tmp_path)
     with monkeypatch.context() as m:
-        m.setattr(stored_read, "read_plan", lambda project: None)
+        m.setattr(stored_read, "read_plan", lambda project, **kw: None)
         assert cli.main(["run", str(path)]) == 0
     log = _run(path, capsys)
     assert "read before hxex recorded what a read depends on" in log and READ in log
@@ -159,6 +159,40 @@ def test_a_folder_format_compares_its_folders_and_fasta_files(tmp_path, caplog):
     fasta.write_text(f">WT another name\n{PEPTIDE}\n")  # the same sequence
     assert stored_spectra_for(project, stored) is None
     assert "the FASTA files" in caplog.text
+
+
+def test_a_runs_folder_warnings_are_said_once(tmp_path, capsys, monkeypatch):
+    """One run scans a folder format's data for its stage lines, the stored spectra's check,
+    the read, and the read's plan: the scan's warnings (here a FASTA file without its folder)
+    are said once, also when the stored spectra are taken or the input is read again, and once
+    by hxex check."""
+    import hxex._engine as engine
+    from test_mzml import profile_envelope
+
+    data = tmp_path / "d"
+    pep = data / "WT" / f"0001-0010-{PEPTIDE}"
+    pep.mkdir(parents=True)
+    (data / "WT.fasta").write_text(f">WT\n{PEPTIDE}\n")
+    (data / "spare.fasta").write_text(f">spare\n{PEPTIDE}\n")
+    for k, name in enumerate(("Non-D-1-z2.csv", "30s-1-z2.csv", "60s-1-z2.csv",
+                              "60s-2-z2.csv")):
+        mz, y = profile_envelope(1 + 2 * k, 1.0, 1e5)
+        write_spec(pep / name, list(zip(mz, y, strict=True)))
+    path = tmp_path / "hxex.toml"
+    path.write_text('project = "p"\n[input]\nformat = "specexport"\ndata_dir = "d"\n'
+                    '[output]\nbundle = "out"\nfigures = false\n' + FAST_RUN)
+    said = "spare.fasta has no folder spare beside it"
+    capsys.readouterr()
+    assert cli.main(["run", str(path)]) == 0
+    assert capsys.readouterr().err.count(said) == 1
+    log = _run(path, capsys)  # the stored spectra taken
+    assert TAKEN in log and log.count(said) == 1
+    monkeypatch.setattr(engine, "reader_fingerprint", lambda: "another")
+    log = _run(path, capsys)  # read again
+    assert "reading the specexport input" in log and log.count(said) == 1
+    cli.main(["check", str(path)])
+    captured = capsys.readouterr()
+    assert (captured.out + captured.err).count(said) == 1
 
 
 def test_the_reading_code_holds_what_the_readers_import_from_picking():

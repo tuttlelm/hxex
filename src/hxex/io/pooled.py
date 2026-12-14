@@ -24,6 +24,7 @@ from pathlib import Path
 
 from ..chem import DEFAULT_MODIFICATIONS, ModificationRegistry, SequenceError, parse_sequence
 from ..spectra import PeptideEntry, SpectrumSet
+from ._common import silent
 from .entries import filter_entries, read_fasta_records, sort_entries
 from .errors import ReadError
 from .specexport import _holds_peptide_folders, parse_specexport_filename
@@ -67,6 +68,7 @@ def scan_specexport_pooled(
     peptide_ranges: Sequence[str] | None = None,
     peptide_region: Sequence[int] | None = None,
     registry: ModificationRegistry = DEFAULT_MODIFICATIONS,
+    warn: bool = True,
 ) -> list[PeptideEntry]:
     """List the entries (peptide range, sequence, charge) in a pooled SpecExport folder.
 
@@ -77,40 +79,45 @@ def scan_specexport_pooled(
     ``START-END-SEQUENCE`` are skipped, as are those whose sequence does not parse. A sequence
     whose residue count differs from the range length is kept with a warning, and so are what
     will not be read: peptide folders without SpecExport files, and a folder with neither
-    peptide folders nor state folders.
+    peptide folders nor state folders (``warn`` False: no warning logged, for a scan repeated
+    within a command).
     """
+    warning = log.warning if warn else silent
     root = Path(data_dir)
     layout = pooled_layout(root)
     entries, empty = [], []
     if layout == "states":
         states = state_folders(root)
         if sample:
-            log.warning("%s holds state folders (%s): each is read as a sample of its own, and "
-                        "input.sample = %r is not used", root,
-                        ", ".join(states[:3]) + (", ..." if len(states) > 3 else ""), sample)
+            warning("%s holds state folders (%s): each is read as a sample of its own, and "
+                    "input.sample = %r is not used", root,
+                    ", ".join(states[:3]) + (", ..." if len(states) > 3 else ""), sample)
         for state in states:
             if samples is not None and state not in samples:
                 continue
-            found, none = _scan_peptide_folders(root / state, state, f"{state}/", registry)
+            found, none = _scan_peptide_folders(root / state, state, f"{state}/", registry,
+                                                warning)
             entries += found
             empty += none
     elif layout == "peptides":
-        entries, empty = _scan_peptide_folders(root, sample, "", registry)
+        entries, empty = _scan_peptide_folders(root, sample, "", registry, warning)
         left = _state_like(root)
         if left:
-            log.warning("%s holds peptide folders, read as one sample, and also folders of "
-                        "peptide folders that are not read (%s): to read those as states, move "
-                        "the peptide folders into a folder of their own", root,
-                        ", ".join(left[:3]) + (", ..." if len(left) > 3 else ""))
-    _pooled_warnings(root, layout, empty)
+            warning("%s holds peptide folders, read as one sample, and also folders of "
+                    "peptide folders that are not read (%s): to read those as states, move "
+                    "the peptide folders into a folder of their own", root,
+                    ", ".join(left[:3]) + (", ..." if len(left) > 3 else ""))
+    if warn:
+        _pooled_warnings(root, layout, empty)
     return sort_entries(filter_entries(entries, samples=samples, peptide_ranges=peptide_ranges,
                                        peptide_region=peptide_region))
 
 
 def _scan_peptide_folders(folder: Path, sample: str, prefix: str,
-                          registry: ModificationRegistry) -> tuple[list[PeptideEntry], list[str]]:
+                          registry: ModificationRegistry, warning=log.warning
+                          ) -> tuple[list[PeptideEntry], list[str]]:
     """The entries of one folder of peptide folders, and the peptide folders without
-    SpecExport files (named with ``prefix``)."""
+    SpecExport files (named with ``prefix``); ``warning`` logs what is skipped."""
     entries, empty = [], []
     for spec_dir in sorted(p for p in folder.iterdir() if p.is_dir()):
         m = _POOLED_DIR.fullmatch(spec_dir.name)
@@ -121,11 +128,11 @@ def _scan_peptide_folders(folder: Path, sample: str, prefix: str,
         try:
             residues = parse_sequence(m["seq"], registry)
         except SequenceError as exc:
-            log.warning("skipping %s: %s", name, exc)
+            warning("skipping %s: %s", name, exc)
             continue
         start, end = int(m["start"]), int(m["end"])
         if len(residues) != end - start + 1:
-            log.warning(
+            warning(
                 "%s: %d residues but the range %d-%d has %d",
                 name, len(residues), start, end, end - start + 1,
             )

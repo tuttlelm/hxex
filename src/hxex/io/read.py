@@ -37,8 +37,10 @@ def scan(
     peptide_region: Sequence[int] | None = None,
     sample: str = "",
     registry: ModificationRegistry = DEFAULT_MODIFICATIONS,
+    warn: bool = True,
 ) -> list[PeptideEntry]:
-    """List the entries in a data directory of the given format.
+    """List the entries in a data directory of the given format (``warn`` False: the scan's
+    warnings not logged, for a scan repeated within one command).
 
     ``fmt='pooled'`` is a SpecExport folder with peptides from several proteins: a folder of
     peptide folders, whose entries take the label ``sample`` (the other formats take sample
@@ -51,15 +53,15 @@ def scan(
     check_data_dir(data_dir)
     if fmt == "hxexpress":
         return scan_hxexpress(data_dir, samples=samples, peptide_ranges=peptide_ranges,
-                              peptide_region=peptide_region)
+                              peptide_region=peptide_region, warn=warn)
     if fmt == "specexport":
         return scan_specexport(data_dir, samples=samples, peptide_ranges=peptide_ranges,
-                               peptide_region=peptide_region, registry=registry)
+                               peptide_region=peptide_region, registry=registry, warn=warn)
     if fmt == "pooled":
         return scan_specexport_pooled(data_dir, sample=sample, samples=samples,
                                       peptide_ranges=peptide_ranges,
                                       peptide_region=peptide_region,
-                                      registry=registry)
+                                      registry=registry, warn=warn)
     raise ValueError(f"unknown format {fmt!r}; use 'hxexpress', 'specexport' or 'pooled'")
 
 

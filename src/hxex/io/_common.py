@@ -11,6 +11,11 @@ import numpy as np
 from .errors import ReadError
 
 
+def silent(*args, **kwargs) -> None:
+    """A warning not logged: the stand-in for ``log.warning`` of a scan repeated within one
+    command (``warn=False``), whose warnings the first scan gave."""
+
+
 def to_number(cell: object, where: str) -> float | None:
     """A cell as a float; empty and NaN cells are None; other text is an error."""
     if cell is None:

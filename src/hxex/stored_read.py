@@ -57,10 +57,12 @@ def _resolved(path) -> str | None:
     return None if path is None else str(Path(path).resolve())
 
 
-def read_plan(project) -> dict | None:
+def read_plan(project, *, entries=None) -> dict | None:
     """What the read of ``project`` (a :class:`hxex.config.Project`) depends on, worked out
     without opening a data file (see the module); None when it cannot be (the read itself then
-    says why)."""
+    says why). Folder formats: ``entries``, the project's :func:`~hxex.config.folder_entries`
+    when the command has them; else they are found here without their warnings (the read,
+    ``hxex check``, or the command that passes them says those once)."""
     from ._engine import reader_fingerprint
     from .config import FOLDER_FORMATS, _input_record, folder_entries, scan_targets
     from .io.identity import file_identity
@@ -74,7 +76,9 @@ def read_plan(project) -> dict | None:
             record.pop(key, None)
         plan = {"reader": reader_fingerprint(), "project": project.project, "input": record}
         if inp.format in FOLDER_FORMATS:
-            plan["entries"] = [e.to_dict() for e in folder_entries(project)]
+            if entries is None:
+                entries = folder_entries(project, warn=False)
+            plan["entries"] = [e.to_dict() for e in entries]
             plan["data_dir"] = _resolved(inp.data_dir)
             if inp.format == "specexport" and inp.data_dir is not None:
                 from .io.specexport import _fasta_files
@@ -206,14 +210,14 @@ def stored_spectra_for(project, bundle):
     return None if taken is None or taken[1] is not None else taken[0]
 
 
-def stored_or_again(project, bundle):
+def stored_or_again(project, bundle, *, entries=None):
     """What a run of ``project`` replacing ``bundle`` takes from it: ``(spectra, None)``, the
     stored spectra as :func:`stored_spectra_for` gives them; ``(stored, names)``, the raw
     spectra stored and the names of the files to read again, when only some files' part of the
     read changed (PLAN Next steps 39 b: the rows of the elution-window table naming them, or the
     files themselves) and the input is a scan format (:func:`hxex.config.read_input` with
     ``again``; the read itself may still read every file, and says why); None: the input is
-    read, with one log line saying why."""
+    read, with one log line saying why. ``entries``: as for :func:`read_plan`."""
     from .config import (
         ProjectError,
         after_read,
@@ -233,7 +237,7 @@ def stored_or_again(project, bundle):
         log.info("reading the input: the spectra stored in %s were read before hxex recorded "
                  "what a read depends on", bundle)
         return None
-    now = read_plan(project)
+    now = read_plan(project, entries=entries)
     if now is None:  # the read says what is wrong with the settings
         log.info("reading the input: what it depends on could not be worked out from the "
                  "settings alone")

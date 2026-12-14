@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from ..spectra import FULLDEUT, UNDEUT, PeptideEntry, Spectrum, time_point
-from ._common import clean_spectrum, not_text_error, open_text, to_number
+from ._common import clean_spectrum, not_text_error, open_text, silent, to_number
 from .entries import filter_entries, sort_entries
 from .errors import ReadError
 from .times import hxexpress_label_doubts, parse_hxexpress_label
@@ -76,13 +76,15 @@ def scan_hxexpress(
     samples: Sequence[str] | None = None,
     peptide_ranges: Sequence[str] | None = None,
     peptide_region: Sequence[int] | None = None,
+    warn: bool = True,
 ) -> list[PeptideEntry]:
     """List the entries for the ``.xlsx`` and ``.csv`` files in ``data_dir`` named in the
     HX-Express way (the suffix in any case).
 
     Files whose names do not parse are skipped with a warning, as is a sample of ``samples``
-    that no file name has.
+    that no file name has (``warn`` False: not logged, for a scan repeated within a command).
     """
+    warning = log.warning if warn else silent
     entries = []
     for path in sorted(Path(data_dir).iterdir()):
         if path.suffix.lower() not in (".xlsx", ".csv") or not path.is_file():
@@ -92,15 +94,15 @@ def scan_hxexpress(
         try:
             entries.append(parse_hxexpress_filename(path.name))
         except ReadError as exc:
-            log.warning("skipping %s: %s", path.name, exc)
+            warning("skipping %s: %s", path.name, exc)
     if samples is not None:
         names = sorted({e.sample for e in entries})
         for missing in sorted(set(samples) - set(names)):
             case = ("; names are case-sensitive" if any(n.lower() == missing.lower()
                                                         for n in names) else "")
-            log.warning("samples: no file of sample %s in %s (the samples found, the start of "
-                        "the file names, are %s%s)", missing, data_dir,
-                        ", ".join(names) or "none", case)
+            warning("samples: no file of sample %s in %s (the samples found, the start of "
+                    "the file names, are %s%s)", missing, data_dir,
+                    ", ".join(names) or "none", case)
     return sort_entries(filter_entries(entries, samples=samples, peptide_ranges=peptide_ranges,
                                        peptide_region=peptide_region))
 

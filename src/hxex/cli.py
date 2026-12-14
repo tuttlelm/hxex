@@ -1594,14 +1594,21 @@ def cmd_run(args) -> int:
     stop = _Stop()
     threads = args.threads if args.threads is not None else project.threads
     with stop.installed(), _threads(threads):
-        spectra = again = None
+        spectra = again = entries = None
         if stored is None and not fresh and exists:
             # the spectra of the bundle being replaced, when a read would give them again, or
             # those of the files whose part of the read did not change (hxex.stored_read;
             # owner, 2026-11-16 and 2026-11-23)
+            from .config import FOLDER_FORMATS, folder_entries
             from .stored_read import stored_or_again
 
-            taken = stored_or_again(project, bundle)
+            if project.input.format in FOLDER_FORMATS:
+                # one scan of the folder for the comparison and the read: its warnings once
+                try:
+                    entries = folder_entries(project)
+                except Exception:  # noqa: BLE001 - the read says what is wrong
+                    entries = None
+            taken = stored_or_again(project, bundle, entries=entries)
             if taken is not None and taken[1] is None:
                 spectra = taken[0]
             elif taken is not None:
@@ -1610,7 +1617,8 @@ def cmd_run(args) -> int:
             if stored is None:
                 log.info("reading the %s input of %s", project.input.format, project.project)
             with _progress(args, name="read") as progress:
-                spectra = read_input(project, progress=progress, cancel=stop, again=again)
+                spectra = read_input(project, progress=progress, cancel=stop, again=again,
+                                     entries=entries)
             log.info("%d spectra read", len(spectra))
         with _progress(args) as progress:
             result = run(

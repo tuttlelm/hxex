@@ -20,7 +20,7 @@ from ..spectra import (
     entry_rt,
     entry_rt_window,
 )
-from ._common import not_text_error, open_text
+from ._common import not_text_error, open_text, silent
 from .errors import ReadError
 
 log = logging.getLogger(__name__)
@@ -91,7 +91,8 @@ def peptide_range_text(start: int, end: int) -> str:
 
 
 def read_peptide_table(path: str | Path, *,
-                       required: Sequence[str] = _REQUIRED) -> list[PeptideEntry]:
+                       required: Sequence[str] = _REQUIRED,
+                       warn: bool = True) -> list[PeptideEntry]:
     """Read a metadata CSV (columns as in pyHXExpress's ``metadf``).
 
     Required (``required``, by default): file, sample, peptide, start_seq, end_seq, charge;
@@ -106,8 +107,10 @@ def read_peptide_table(path: str | Path, *,
     column is ignored and any other column is kept in ``extra``. Values are text
     (``peptide_range`` keeps its leading zeros). In a folder table (``required`` the default),
     a row equal to an earlier one in every column of the entry is refused, naming both lines;
-    rows that differ in their modification only are two series.
+    rows that differ in their modification only are two series. ``warn`` False: the warnings
+    not logged (a table read again within one command).
     """
+    warning = log.warning if warn else silent
     path = Path(path)
     try:
         with open_text(path, newline="") as fh:
@@ -137,10 +140,10 @@ def read_peptide_table(path: str | Path, *,
                     seen[key] = line
                 m = _RANGE.fullmatch(entry.peptide_range)
                 if m is None or (int(m[1]), int(m[2])) != (entry.start_seq, entry.end_seq):
-                    log.warning("%s line %d: peptide_range %r does not match start_seq %d and "
-                                "end_seq %d; the residues are %d to %d (peptide_range is only "
-                                "the label)", path, line, entry.peptide_range, entry.start_seq,
-                                entry.end_seq, entry.start_seq, entry.end_seq)
+                    warning("%s line %d: peptide_range %r does not match start_seq %d and "
+                            "end_seq %d; the residues are %d to %d (peptide_range is only "
+                            "the label)", path, line, entry.peptide_range, entry.start_seq,
+                            entry.end_seq, entry.start_seq, entry.end_seq)
                 entries.append(entry)
     except (OSError, UnicodeDecodeError) as exc:
         raise not_text_error(path, exc) from exc
