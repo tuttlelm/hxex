@@ -13055,3 +13055,33 @@ CSVs or mzML if wanted.
       of the control-set rate, until it is shown to be actionable (it is as high in many sets at
       one as at two). Next, in its own evaluation: an apex tolerance by intensity at the picking
       (PLAN 31 step 7k's guarded tolerance), Orbitrap first.
+
+479. **A guarded apex tolerance at the picking: evaluated, not built (2026-12-13; scratch only,
+    no code change).** HISTORY 478's next step: does a tolerance on where a bin's apex may sit,
+    narrower than the picking window, take the other species out of the Orbitrap digest's
+    control sets at two?
+    - The rule: each series' m/z offset, a tolerance by apex height from the scatter of the
+      peptide's own peaks between injections (monotone 99th percentile: 12 ppm at 1e4 down to
+      5 ppm at 3e6 on the Orbitrap), and a guard that keeps the bin of today's tallest apex.
+      A bin whose every apex lies beyond the tolerance is left empty; otherwise the tallest
+      apex inside it is taken. Full runs from pinned code, the Orbitrap through the per-scan
+      cut and the benchmark mzML (Q-TOF), with the population test.
+    - Orbitrap: nothing moves. Control sets at two 11.1 → 11.3 % undeuterated, 13.1 → 12.6 %
+      fully deuterated; labelled sets 10.1 → 9.9 %; replicate sd, calibration, and scan halves
+      unchanged. The rule empties the off-grid bins far from the envelope, but the second
+      populations that make the sets read two lie a median 4-5 ppm from the series offset,
+      inside any tolerance the run's own scatter allows. It also empties own peaks in labelled
+      spectra whose apexes drift across the envelope.
+    - Q-TOF: harm. The rule changes about a third of the bins. Fully deuterated control sets
+      at two rise from 2.2 to 5.1 %, and the run's own check fires. Labelled replicate sd
+      (median / q90) rises from 0.055 / 0.192 to 0.081 / 0.308 D. Agreement on K falls from
+      71.9 to 64.2 % across replicates and from 74.9 to 70.1 % across charges. The shape misfit
+      measured from the controls rises to as much as 29 % in a band, which loosens the
+      population test for every spectrum. The cause is bright own bins emptied in the middle
+      of envelopes whose apexes sit a few ppm beyond the tolerance; the guard keeps only the
+      tallest. Only the undeuterated controls gain (K > 1 8.3 → 3.3 %).
+    - The scan halves cannot see this cost: both halves of a spectrum lose the same bins. It
+      shows between injections.
+    - Not built. The Orbitrap control sets at two remain an identity question (PLAN 34), not a
+      picking one. The DDA truth set was not run, because the stick-level counts already place
+      the foreign intensity inside the tolerance.

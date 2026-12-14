@@ -1774,7 +1774,10 @@ Planned, not built:
        run's apex scatter, and a floor + counting form). On the Q-TOF it gains nothing at 5 and
        costs reproducibility at 3 (noise curve b1 × 1.5-2.3). Any tolerance empties a bright
        bin wherever the spectrum's offset is wrong (2-34 % of spectra by dataset; the
-       known-answer set's K correct 84 → 51 %).
+       known-answer set's K correct 84 → 51 %). The same tolerance guarded at the pick (series
+       offset, a between-injection q99 by intensity, today's tallest apex kept) was dropped
+       too (HISTORY 479): nothing moves on the Orbitrap, and on the Q-TOF it empties bright own
+       bins mid-envelope.
    - *Design (draft, 2026-11-13, for the owner to review; nothing built).*
      - **Scope of the first build.**
        - Peptide ions (MS1, ion type M) from profile data: SpecExport, pooled, mzML, Thermo.
