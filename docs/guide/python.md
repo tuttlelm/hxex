@@ -121,6 +121,15 @@ values = flags.setting_values(results.settings.run)   # the thresholds these res
 print(flags.plain(flags.describe(e, values)["action"]))
 ```
 
+`series.csv` names a series' control flags only when it has a stand-in. The flags of every
+series are in the controls table:
+
+```python
+c = results.controls                         # one row per series (data_id)
+row = c.rows([d])[0]
+print(c.flags[row], c.retention[row], c.fallback[row])   # e.g. "fd_unreplicated", 0.71, False
+```
+
 ## Reviewing spectra
 
 A bundle's review layer records, per spectrum, a status (`accepted` or `rejected`), a chosen K

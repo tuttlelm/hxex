@@ -101,6 +101,11 @@ def _add(name, family, level, where, short, action, meaning="", check="", guide=
 SPECTRA_FLAGS = "`spectra.csv` `flags`"
 SERIES_CONTROLS = "`series.csv` `controls`"
 SERIES_NOTES = "`series.csv` `control_notes`"
+# the bundle's controls table holds every control flag of every series; series.csv's `controls`
+# names them only on a series with a stand-in (`control_fallback`), else says `measured`
+CONTROLS_TABLE = "the bundle's controls table (`controls.parquet`, `Results.controls.flags`)"
+SERIES_CONTROLS_STAND_IN = ("`series.csv` `controls` on a series with a stand-in; for every "
+                            "series, " + CONTROLS_TABLE)
 FLAG_ONLY = "Flag only: nothing is left out or changed."
 # the flags [analysis.fragments] leave_out_flags names by default (hxex.analysis.fragments)
 FRAGMENT_LEFT_OUT = ("Left out of the fragment analysis while "
@@ -320,11 +325,11 @@ _add("m0_high", "controls", "series", SERIES_CONTROLS,
      "the labelled spectra too.",
      "Look at the undeuterated spectra; mark them `accepted` to keep the series.",
      CONTROLS_PAGE)
-_add("m0_unreplicated", "controls", "series", SERIES_CONTROLS,
+_add("m0_unreplicated", "controls", "series", SERIES_CONTROLS_STAND_IN,
      "The undeuterated control has one replicate, so its value has no uncertainty.",
      "None: the control is used.",
      guide=CONTROLS_PAGE)
-_add("fd_unreplicated", "controls", "series", SERIES_CONTROLS,
+_add("fd_unreplicated", "controls", "series", SERIES_CONTROLS_STAND_IN,
      "The fully deuterated control has one replicate, so its value has no uncertainty.",
      "None: the control is used.",
      guide=CONTROLS_PAGE)
@@ -332,18 +337,18 @@ _add("no_amides", "controls", "series", SERIES_CONTROLS,
      "The peptide has no exchangeable amides, so no fully deuterated value can scale it.",
      "A stand-in is used.",
      guide=ORDER_PAGE)
-_add("fd_missing", "controls", "series", SERIES_CONTROLS,
+_add("fd_missing", "controls", "series", SERIES_CONTROLS_STAND_IN,
      "The series has no fully deuterated control.",
      "It takes the next value in the order (another charge state, another sample, the map, or "
      "the run-wide value).",
      guide=ORDER_PAGE)
-_add("retention_low", "controls", "series", SERIES_CONTROLS,
+_add("retention_low", "controls", "series", SERIES_CONTROLS_STAND_IN,
      "The fully deuterated control's retention is 0 or less, or below "
      "{run.controls.retention_min}: it is rejected.",
      "It takes the next value in the order.",
      check="Look at the control's spectra.",
      guide=CONTROLS_PAGE)
-_add("retention_high", "controls", "series", SERIES_CONTROLS,
+_add("retention_high", "controls", "series", SERIES_CONTROLS_STAND_IN,
      "The fully deuterated control's retention is above `retention_max`, which is the "
      "labelling buffer's {run.controls.d2o_fraction} unless set: no control holds more "
      "deuterium than its buffer gives, so it is rejected.",
@@ -352,34 +357,34 @@ _add("retention_high", "controls", "series", SERIES_CONTROLS,
      "deuterated samples were made at a higher D fraction than the labelling, set "
      "`retention_max` to it.",
      guide=CONTROLS_PAGE)
-_add("fd_below_data", "controls", "series", SERIES_CONTROLS,
+_add("fd_below_data", "controls", "series", SERIES_CONTROLS_STAND_IN,
      "The fully deuterated control is below the highest time point of its series: the sample "
      "did not fully deuterate, so it is rejected.",
      "It takes the next value in the order.",
      "A little below is allowed ({run.controls.time_course_tolerance} D per amide); each time "
      "point counts by the median of its replicates.",
      guide=CONTROLS_PAGE)
-_add("retention_outlier", "controls", "series", SERIES_CONTROLS,
+_add("retention_outlier", "controls", "series", SERIES_CONTROLS_STAND_IN,
      "The fully deuterated control's retention is far below the run's other controls, so it is "
      "rejected.",
      "It takes the next value in the order.",
      "More than {run.controls.outlier_sd} robust standard deviations below their median; made "
      "only with at least ten accepted controls and no `retention_min`.",
      guide=CONTROLS_PAGE)
-_add("fd_off_model", "controls", "series", SERIES_CONTROLS,
+_add("fd_off_model", "controls", "series", SERIES_CONTROLS_STAND_IN,
      "The fully deuterated control misses the retention predicted from the peptide's sequence "
      "by more than {run.controls.kint_tolerance} per amide, so it is rejected.",
      "It takes the next value in the order.",
      "Only with the quench conditions given (`quench` in `[run.controls]`).",
      guide=CONTROLS_PAGE)
-_add("fd_charges_combined", "controls", "series", SERIES_CONTROLS,
+_add("fd_charges_combined", "controls", "series", CONTROLS_TABLE,
      "The series' fully deuterated value is the mean retention of the peptide's accepted "
      "controls over its charge states.",
      "Counts as measured: not a stand-in.",
      "Only with `combine_charges = true` in `[run.controls]` (off by default): the charge "
      "states of one peptide read different deuterium, which each one's own control cancels.",
      guide=ORDER_PAGE)
-_add("fd_other_charge", "controls", "series", SERIES_CONTROLS,
+_add("fd_other_charge", "controls", "series", SERIES_CONTROLS_STAND_IN,
      "The series has no good fully deuterated control of its own and takes the peptide's "
      "controls at its other charge states.",
      "A stand-in (`control_fallback`), but the closest one: `hxex analyse` keeps the series "
@@ -423,12 +428,12 @@ _add("fd_multimodal", "controls", "series", SERIES_NOTES,
      "(`retention unchecked`). Differing can mean an incompletely deuterated sample.",
      "With `retention unchecked` or `retention differs`, look at its spectra.",
      CONTROLS_PAGE)
-_add("fd_retention_agrees", "controls", "series", SERIES_CONTROLS,
+_add("fd_retention_agrees", "controls", "series", SERIES_NOTES,
      "The fully deuterated control's retention agrees with the same peptide's in the other "
      "samples.",
      "None: written as `fd_multimodal (retention agrees)` in `control_notes`.",
      guide=CONTROLS_PAGE)
-_add("fd_same_measurement", "controls", "series", SERIES_CONTROLS,
+_add("fd_same_measurement", "controls", "series", SERIES_CONTROLS_STAND_IN,
      "The fully deuterated control's spectra are the same measurement as another sample's or "
      "condition's: the same file, read twice (a copy, a link, or one scan file listed for "
      "both). `same_measurement_as` in `spectra.csv` names the other spectra.",
@@ -437,7 +442,7 @@ _add("fd_same_measurement", "controls", "series", SERIES_CONTROLS,
      "with itself, so the other sample cannot confirm it.",
      check="If the samples should have had controls of their own, check which files they read.",
      guide=CONTROLS_PAGE)
-_add("fd_charges_agree", "controls", "series", SERIES_CONTROLS,
+_add("fd_charges_agree", "controls", "series", SERIES_NOTES,
      "The fully deuterated control's retention agrees with the peptide's other charge states.",
      "None: written as `fd_multimodal (retention agrees with its other charge states)` in "
      "`control_notes`.",
