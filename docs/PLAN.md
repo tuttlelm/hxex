@@ -771,8 +771,10 @@ Fitting (HISTORY "Evidence behind the ...", "Phase 2 plan" and "Phase 2 status")
   resample to `[0, 2y]`. Confirmed by the owner (HISTORY 78).
 - Back-exchange correction from the controls (control means from K = 1 fits, per-control
   fallbacks with flags); `hxex_updating.py` has no back-exchange correction (item 27). Uptake
-  plots are corrected by default (item 31). The fully deuterated retention is combined over a
-  peptide's charge states (`combine_charges`, item 140). Without `[run] controls` the data
+  plots are corrected by default (item 31). Each charge state of a peptide keeps its own
+  fully deuterated control; one without takes its other charge states' (`fd_other_charge`,
+  item 129; combining them for every charge state, `combine_charges`, was the default from
+  item 140 until HISTORY 480). Without `[run] controls` the data
   decide whether the correction runs (on when the spectra hold undeuterated and fully
   deuterated controls; `controls = false` turns it off; HISTORY 343).
 - The post-fitting analysis (`hxex_utils.py` and the owner's notebooks): the hybrid rule's
@@ -887,9 +889,9 @@ Planned, not built:
    data the measured charge states agree to within 0.006. In infusion kinetics, where all
    charge states are in the same scans, they agree within about 1.5 % of the deuterium
    present (HISTORY 130), so `fd_other_charge` now counts as a measured control for the
-   back-exchange start of the protection fit. Since HISTORY 140 the retention is combined over
-   charge states by default (`combine_charges`; charges that disagree are flagged
-   `fd_charges_disagree`). Still open: the kint model treating charge states as one.
+   back-exchange start of the protection fit. From HISTORY 140 the retention was combined over
+   charge states by default (`combine_charges`); since HISTORY 480 it is not: a higher
+   charge reads less deuterium, which each charge state's own control cancels. Still open: the kint model treating charge states as one.
 9. **Spectrum quality screens** (owner, 2026-10-23; HISTORY 149, 151, 152). Built: five
    fit-free scores for another species in the raw spectrum (`screen_*`, computed at picking,
    in the bundle and `spectra.csv`), and `[analysis.filters] spectrum_quality_filtering`

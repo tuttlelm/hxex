@@ -13085,3 +13085,42 @@ CSVs or mzML if wanted.
     - Not built. The Orbitrap control sets at two remain an identity question (PLAN 34), not a
       picking one. The DDA truth set was not run, because the stick-level counts already place
       the foreign intensity inside the tolerance.
+
+480. **Each charge state keeps its own fully deuterated control: `combine_charges` off by
+    default (owner, 2026-12-13).** Supersedes HISTORY 140's default (and 129's note that
+    `fd_other_charge` counts as measured with combining); decision 7 of the noise study's plan.
+    - Evidence (scratch, 2026-12-01): pairs of charge states of one peptide in the same
+      injection, both at one population and clean. A higher charge state reads less deuterium,
+      more so the more deuterium the peptide holds and the longer it is: on average -0.02 D
+      on the intact-peptide benchmark (-0.055 D at 10 or more deuterons), -0.11 D on the B5
+      tutorial data, -0.27 D on the private noisy unimodal dataset (-0.47 D between 2+ and
+      3+), none at 0 D (undeuterated controls). The fully deuterated controls show the same
+      difference (-0.04, -0.10, -0.15 D). Corrected with the peptide's mean retention
+      (`combine_charges`), the difference is kept and scaled up (-0.05, -0.29, -0.50 D);
+      corrected with each charge state's own control it falls to -0.009, -0.03, and +0.04 D,
+      and the variance between peptides' charge-pair differences from 0.12 to 0.036 D²
+      (benchmark) and 0.82 to 0.045 D² (noisy set). What remains is a per-ion offset of about
+      0.05-0.09 D, constant over time points.
+    - Built: `[run.controls] combine_charges = false` by default (true still accepted, its cost
+      written beside it). A series whose own fully deuterated control is missing or rejected
+      takes its other charge states' mean (`fd_other_charge`): now a stand-in
+      (`control_fallback`, named in `series.csv` `controls`, drawn by `[figures] series =
+      "flagged"`, left out of the overview's measured count), but still treated as measured
+      by `stand_in_controls` and the protection-factor fit's start, as before.
+      `fd_charges_combined` and `fd_charges_disagree` appear only with combining.
+    - Existing bundles: the correction stage is out of date (`[run.controls] combine_charges:
+      false, was true`); `hxex run` keeps the fits and recomputes the controls.
+    - Also recorded: the drift union for attenuated (DRE) Waters runs is tabled (owner,
+      2026-12-13): neither the gated union nor the per-bin arrival-time fit is built.
+    - Built check (scratch, 2026-12-13; pinned main 325b3cc against the branch, the branch
+      keeping main's fits and redoing only the correction). Intact-peptide benchmark (mzML):
+      the labelled charge-pair difference after correction -0.048 → -0.021 D, the fully
+      deuterated one -0.085 → +0.001 D, the variance between peptides' charge-pair
+      differences 0.141 → 0.102 D²; 717 of 1,375 series take another retention (median
+      change 0.005, q90 0.022); stand-ins 123 → 130 series; labelled replicate sd unchanged;
+      significant peptides per sample 552/283/415/220 → 549/282/418/212. B5 tutorial: the
+      labelled difference -0.30 → -0.09 D, fully deuterated -0.18 → +0.01 D; 11 series move
+      by at most 0.006; comparisons unchanged.
+    - Not built: a note for charge states whose own controls differ by more than
+      `sample_tolerance` (would fire on 2 of 286 peptide-samples of the benchmark with two or
+      more own controls, none in the tutorial).

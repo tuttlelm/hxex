@@ -33,13 +33,15 @@ Each control falls back to its theoretical value, and the series is flagged, on 
   ``retention_min``, an outlier below the run's controls (``retention_outlier``,
   ``outlier_sd``; with ``fd_fallback='kint'`` only for the series the prediction cannot judge,
   those without rates: fragment ions and ``Hex`` series, or for every series when the
-  prediction could not be fitted), with ``m0`` as it is used. With ``combine_charges`` (the
-  default) every charge state of a peptide in one sample takes the plain mean retention of
-  the peptide's accepted measured controls over its charge states, whether its own control
-  is good or not (``fd_charges_combined``, ``fd_other_charge``; a series without its own
-  then counts as measured); without it, a series whose control is missing or rejected
-  takes the mean of the other charge states' (``fd_other_charge``, still a fallback;
-  ``fd_other_charge = False`` turns it off). Never for fragment ions, whose conditions are
+  prediction could not be fitted), with ``m0`` as it is used. A series whose control is
+  missing or rejected takes the mean retention of the same peptide's accepted controls at
+  its other charge states in the same sample (``fd_other_charge``, a fallback;
+  ``fd_other_charge = False`` turns it off); a series with a good control of its own keeps
+  it (HISTORY 480). With ``combine_charges`` (opt-in) every charge state of a peptide in
+  one sample takes the plain mean retention of the peptide's accepted measured controls over
+  its charge states instead, whether its own control is good or not
+  (``fd_charges_combined``, ``fd_other_charge``; a series without its own then is not a
+  fallback). Never for fragment ions, whose conditions are
   never pooled. A series still without one then takes, in this order, the same peptide's
   retention in the run's other samples (``fd_other_sample``) or a retention map of the
   overlapping peptides (``fd_retention_map``; :func:`series_residues`), each kept only when
@@ -163,14 +165,17 @@ class ControlConfig:
     - ``sample_tolerance`` (fraction): an accepted measured fully deuterated control whose
       retention differs from the median of the same peptide's accepted controls in the other
       samples (or conditions) by more than this is flagged ``fd_disagrees``, not rejected.
-    - ``combine_charges`` (the default): every charge state of a peptide in one sample takes
-      the plain mean retention of the peptide's accepted measured fully deuterated controls
-      over its charge states (flagged ``fd_charges_combined`` where two or more contribute):
-      retention is a property of the peptide, not of its charge (HISTORY 130 and 140). A
-      charge state without a good control of its own takes it too, flagged
-      ``fd_other_charge``, and counts as measured (not ``fallback``); ``fd_fallback`` applies
-      only to a peptide with no accepted measured control at any charge. Contributing controls
-      whose retentions span more than ``sample_tolerance`` are combined and flagged
+    - ``combine_charges`` (off by default since HISTORY 480; was the default from HISTORY
+      140): every charge state of a peptide in one sample takes the plain mean retention of
+      the peptide's accepted measured fully deuterated controls over its charge states
+      (flagged ``fd_charges_combined`` where two or more contribute). Off by default because
+      the charge states of one peptide do not read the same deuterium: a higher charge reads
+      less, more so the more deuterium and the longer the peptide, and each charge's own
+      fully deuterated control cancels most of it, which the mean keeps and scales up
+      (HISTORY 480). A charge state without a good control of its own takes it too,
+      flagged ``fd_other_charge``, and is not ``fallback``; ``fd_fallback`` applies only to a
+      peptide with no accepted measured control at any charge. Contributing controls whose
+      retentions span more than ``sample_tolerance`` are combined and flagged
       ``fd_charges_disagree`` (a warning; owner, 2026-10-22). The undeuterated control stays
       per charge state. Peptides only (not fragment ions), and only with
       :func:`charge_groups` given to :func:`fit_controls`.
@@ -184,11 +189,11 @@ class ControlConfig:
       control replicate whose K=1 mean is above the amide count is always left out (the same
       flags): no deuterium level explains it (owner, 2026-10-22, HISTORY 143). So is one left
       out of the noise estimate as a noise outlier (the same flags; owner, 2026-10-29).
-    - ``fd_other_charge`` (with ``combine_charges = false``): a series whose fully deuterated
-      control is missing or rejected takes the mean retention of the same peptide's accepted
-      measured controls at its other charge states in the same sample (flagged
-      ``fd_other_charge``, still ``fallback``), before ``fd_fallback``; the others keep their
-      own.
+    - ``fd_other_charge`` (the default; without ``combine_charges``): a series whose fully
+      deuterated control is missing or rejected takes the mean retention of the same
+      peptide's accepted measured controls at its other charge states in the same sample
+      (flagged ``fd_other_charge``, still ``fallback``), before ``fd_fallback``; the others
+      keep their own.
     - ``fd_other_sample`` (the default): a series still without a fully deuterated value of
       its own or its other charges' takes the mean retention of the same peptide (sequence and
       modification) in the run's other samples, where its control was accepted (flagged
@@ -235,7 +240,7 @@ class ControlConfig:
     outlier_sd: float = 4.0
     time_course_tolerance: float = 0.1
     sample_tolerance: float = 0.1
-    combine_charges: bool = True
+    combine_charges: bool = False
     fd_other_charge: bool = True
     fd_other_sample: bool = True
     fd_retention_map: bool = True
@@ -435,8 +440,8 @@ class ControlTable:
     def measured(self) -> np.ndarray:
         """True where both controls are measured: the series' own, or for the fully deuterated
         one the same peptide's at its other charge states (``fd_other_charge``; the charge
-        state does not change the deuterium level, HISTORY 130). Such a series is not
-        ``fallback`` with ``combine_charges`` and keeps ``fallback`` True without it."""
+        state changes the deuterium level little, HISTORY 130). Such a series keeps
+        ``fallback`` True (the default) and is not ``fallback`` with ``combine_charges``."""
         other = np.array(["fd_other_charge" in str(f).split(";") for f in self.flags], dtype=bool)
         m0_ok = (np.asarray(self.n_undeut) > 0) & np.array(
             ["m0_high" not in str(f).split(";") for f in self.flags], dtype=bool)

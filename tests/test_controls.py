@@ -627,9 +627,10 @@ def test_a_control_read_under_two_samples_counts_once():
         fit_controls(fit, n, CFG, measurement=[0, 1])
 
 def test_a_missing_or_rejected_control_takes_the_other_charge_states():
-    """combine_charges = false: a series without a good fully deuterated control takes the
-    mean retention of the same peptide's accepted controls at its other charges in the same
-    sample (fd_other_charge, still a fallback), before the run's median; another sample's or
+    """combine_charges = false (the default since HISTORY 480): a series without a good
+    fully deuterated control takes the mean retention of the same peptide's accepted controls
+    at its other charges in the same sample (fd_other_charge, still a fallback), before the
+    run's median; another sample's or
     another peptide's controls are not used, and the others keep their own."""
     from hxex.controls import charge_groups
 
@@ -743,12 +744,15 @@ def test_the_retention_map_of_overlapping_peptides():
 
 
 def test_fully_deuterated_controls_are_combined_over_charge_states():
-    """combine_charges (the default; owner, 2026-10-22): every charge state of a peptide in
+    """combine_charges (opt-in; the default from 2026-10-22 until HISTORY 480): every
+    charge state of a peptide in
     one sample takes the plain mean retention of its accepted measured controls; one without
     its own takes it as measured (not a fallback, so never 'corrected differently'); a
     peptide with no accepted control at any charge falls back as before; the undeuterated
     control stays per charge; charge states that disagree are combined and flagged."""
     from hxex.controls import charge_groups
+
+    COMBINED = ControlConfig(combine_charges=True)
 
     rows = [(0, 0, 0.0), (0, 0, 0.0),  # WT PEP 3+: no fully deuterated control
             (1, 0, 0.0), (1, 1e6, 5.1), (1, 1e6, 5.3),  # WT PEP 4+: retention 0.52
@@ -760,7 +764,7 @@ def test_fully_deuterated_controls_are_combined_over_charge_states():
     ids = [r[0] for r in rows]
     charges = charge_groups([who[d][0] for d in ids], [who[d][1] for d in ids],
                             ["" for _ in ids], [who[d][2] for d in ids], ids)
-    c = fit_controls(fake_fit(rows), np.full(len(rows), 10.0), CFG, charges=charges)
+    c = fit_controls(fake_fit(rows), np.full(len(rows), 10.0), COMBINED, charges=charges)
     assert c.retention[:3] == pytest.approx([0.53] * 3)  # the 4+ and 5+ mean, for all three
     assert c.mfd[2] == pytest.approx(0.1 + 5.3)  # its own m0 kept
     assert c.flags[0] == "fd_missing;fd_other_charge" and not c.fallback[0]
@@ -772,7 +776,7 @@ def test_fully_deuterated_controls_are_combined_over_charge_states():
     assert c.flags[4] == "fd_missing;fd_median" and c.fallback[4] and not c.measured[4]
     # charge states that disagree are combined and flagged
     far = [r if r[:2] != (2, 1e6) else (2, 1e6, 7.1) for r in rows]  # 5+: 0.70 against 0.52
-    c = fit_controls(fake_fit(far), np.full(len(far), 10.0), CFG, charges=charges)
+    c = fit_controls(fake_fit(far), np.full(len(far), 10.0), COMBINED, charges=charges)
     assert c.retention[1] == pytest.approx(0.61)
     assert all("fd_charges_disagree" in f for f in c.flags[:3])
     from hxex.report.tables import _control_notes
@@ -786,7 +790,8 @@ def test_a_stand_in_from_other_charges_is_checked_against_the_time_course():
     """A series taking its other charge states' retention (fd_other_charge, combine_charges)
     that would then sit below its own time course is fd_below_data, with the run's median
     retention, as a measured control below its data is; with combine_charges a series whose
-    own control passed keeps it where the combined one would fail (owner, 2026-10-29)."""
+    own control passed keeps it where the combined one would fail (owner, 2026-10-29); by
+    default each keeps its own anyway."""
     from hxex.controls import charge_groups
 
     tol = CFG.time_course_tolerance * 10
@@ -802,13 +807,14 @@ def test_a_stand_in_from_other_charges_is_checked_against_the_time_course():
     charges = charge_groups([who[d][0] for d in ids], [who[d][1] for d in ids],
                             ["" for _ in ids], [who[d][2] for d in ids], ids)
     median = float(np.median([0.52, 0.54, 0.70, 0.60, 0.64]))
-    for config in (CFG, dataclasses.replace(CFG, combine_charges=False)):
+    for config in (CFG, dataclasses.replace(CFG, combine_charges=True)):
         c = fit_controls(fake_fit(rows), np.full(len(rows), 10.0), config, charges=charges)
         assert c.flags[0] == "fd_missing;fd_below_data;fd_median" and c.fallback[0]
         assert c.retention[0] == pytest.approx(median)
     # combined: the 5+'s own control (5.4) passes alone but the mean would fail: kept
     high = [*rows, (2, 60.0, 5.35 + tol)]
-    c = fit_controls(fake_fit(high), np.full(len(high), 10.0), CFG, charges=charges)
+    c = fit_controls(fake_fit(high), np.full(len(high), 10.0),
+                     dataclasses.replace(CFG, combine_charges=True), charges=charges)
     assert c.flags[2] == "" and c.retention[2] == pytest.approx(0.54) and not c.fallback[2]
     assert c.flags[1] == "fd_charges_combined" and c.retention[1] == pytest.approx(0.53)
 

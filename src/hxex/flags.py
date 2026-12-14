@@ -376,13 +376,17 @@ _add("fd_charges_combined", "controls", "series", SERIES_CONTROLS,
      "The series' fully deuterated value is the mean retention of the peptide's accepted "
      "controls over its charge states.",
      "Counts as measured: not a stand-in.",
-     "Set by `{run.controls.combine_charges}`: retention belongs to the peptide, not its charge.",
+     "Only with `combine_charges = true` in `[run.controls]` (off by default): the charge "
+     "states of one peptide read different deuterium, which each one's own control cancels.",
      guide=ORDER_PAGE)
 _add("fd_other_charge", "controls", "series", SERIES_CONTROLS,
      "The series has no good fully deuterated control of its own and takes the peptide's "
      "controls at its other charge states.",
-     "Counts as measured when charge states are combined (the default); a stand-in with "
-     "`combine_charges = false`.",
+     "A stand-in (`control_fallback`), but the closest one: `hxex analyse` keeps the series "
+     "whatever `stand_in_controls` in `[analysis.filters]` says. Not a stand-in with "
+     "`combine_charges = true`.",
+     "A higher charge state reads a little less deuterium than a lower one, so the value "
+     "can be off by a few hundredths of a deuteron per amide.",
      guide=ORDER_PAGE)
 _add("fd_other_sample", "controls", "series", SERIES_CONTROLS,
      "The series takes the same peptide's fully deuterated controls in the run's other samples.",
@@ -453,8 +457,9 @@ _add("data_below_m0", "controls", "series", SERIES_NOTES,
      "Look at that time point's spectra.",
      CONTROLS_PAGE)
 _add("fd_charges_disagree", "controls", "series", SERIES_NOTES,
-     "The peptide's charge states, whose fully deuterated controls are combined, differ in "
-     "retention by more than {run.controls.sample_tolerance}.",
+     "The peptide's charge states, whose fully deuterated controls are combined "
+     "(`combine_charges = true`), differ in retention by more than "
+     "{run.controls.sample_tolerance}.",
      "A warning: the combined value is still used.",
      guide=ORDER_PAGE)
 _add("m0_replicate_left_out", "controls", "series", SERIES_NOTES,

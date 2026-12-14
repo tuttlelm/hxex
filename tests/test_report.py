@@ -1078,10 +1078,10 @@ def test_controls_overview(results):
 
     d = controls_overview_data(results)
     assert d["n_series"] == 2 and d["measured"] == 2 and sum(d["reasons"].values()) == 0
-    c = results.controls  # each series' own measured retention (the one used is combined
-    # over the peptide's charge states: combine_charges)
+    c = results.controls  # each series' own measured retention, the one used (each charge
+    # state keeps its own: combine_charges is off by default)
     np.testing.assert_allclose(d["retention"], (c.mfd_measured - c.m0) / c.n_amides)
-    np.testing.assert_allclose(c.retention, np.mean(d["retention"]))
+    np.testing.assert_allclose(c.retention, d["retention"])
     fig = plot_controls_overview(results)
     assert {"retention", "m0", "reasons", "limits", "limit_label"} <= gids(fig)
     # the limits are named beside their lines, the bars in short words (owner: not verbose)

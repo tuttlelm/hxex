@@ -55,9 +55,10 @@ These are expected: keep each series together with its controls.
   control is also the zero of its series' uptake.
 - **The fully deuterated control sets the scale of the correction** (see
   [Back-exchange correction](back-exchange-correction.md)).
-- **The charge states of a peptide share their fully deuterated controls.** With
-  `combine_charges` (on by default), every charge state of a peptide takes the mean of its
-  charge states' controls, so leaving out one charge state changes the others' correction.
+- **A charge state without a good fully deuterated control borrows the others'.** It takes
+  the mean of the peptide's other charge states' controls (`fd_other_charge`), so leaving
+  out one charge state can change another's correction. With `combine_charges = true` every
+  charge state takes that mean, so leaving out one changes them all.
 
 ## What depends on the rest of the project
 

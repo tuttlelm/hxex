@@ -2250,19 +2250,21 @@ _COMMENTS: dict[str, str] = {
                                      "differs this much from the same peptide's accepted "
                                      "controls in the other samples is flagged fd_disagrees "
                                      "(still used)",
-    "run.controls.combine_charges": "every charge state of a peptide (in one sample) takes the "
-                                    "mean retention of its measured fully deuterated controls "
-                                    "over all charge states; fd_fallback only when none is "
-                                    "good (peptides only, not fragment ions)",
+    "run.controls.combine_charges": "true: every charge state of a peptide (in one sample) "
+                                    "takes the mean retention of its measured fully deuterated "
+                                    "controls over all charge states, its own good one too "
+                                    "(peptides only, not fragment ions); false (the default): "
+                                    "each keeps its own, since charge states read different "
+                                    "deuterium and each one's own control cancels it",
     "run.controls.replicate_outlier": "a control replicate this many typical replicate sd from "
                                       "its replicates' median (three or more) is left out of "
                                       "the control's mean (one above the amide count always "
                                       "is; the typical sd needs five replicated time points "
                                       "in the run, else only that rule; never within 0.02 D "
                                       "per amide of the median); unset: off",
-    "run.controls.fd_other_charge": "with combine_charges = false: a series without a good "
-                                    "fully deuterated control takes the retention of the same "
-                                    "peptide's at its other charge states, before fd_fallback",
+    "run.controls.fd_other_charge": "a series without a good fully deuterated control takes "
+                                    "the retention of the same peptide's at its other charge "
+                                    "states, before the other stand-ins and fd_fallback",
     "run.controls.fd_other_sample": "a series without a good fully deuterated control at any "
                                     "charge takes the same peptide's retention in the run's "
                                     "other samples (fd_other_sample), before the retention map "

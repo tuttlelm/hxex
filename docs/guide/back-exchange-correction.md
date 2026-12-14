@@ -151,31 +151,38 @@ the amide-count rule applies, and the log says so. `control_notes` then says
 
 **The fully deuterated value**
 
-1. The peptide's accepted fully deuterated controls in the same sample, at all its charge
-   states: their mean retention. Retention belongs to the peptide, not to its charge state.
-   In the B5 tutorial data a peptide's charge states agree to within 0.01, in a larger
-   dataset 90 % agree to within 0.05, and in a test where all charge states were measured in
-   the same scans their deuterium differed by at most about 1.5 %. A charge state without a
-   good control of its own takes this value too (`fd_other_charge`) and counts as measured.
-   Charge states whose retentions differ by more than `sample_tolerance` (0.1) are still
-   combined, with the warning `fd_charges_disagree` in `control_notes`. The combined value is
-   checked against each charge state's own time course, as a measured control is: a charge
-   state whose time points it would put below keeps its own control if that passed its
-   checks; one without a good control of its own is rejected (`fd_below_data`) and takes the
-   next value below (steps 2 to 4) instead.
+1. The series' own fully deuterated control (its replicates averaged), if it is accepted.
+   Each charge state of a peptide keeps its own: the charge states of one peptide do not read
+   quite the same deuterium. A higher charge state reads a little less, more so the more
+   deuterium the peptide holds and the longer it is (in three datasets, by 0.02, 0.11, and
+   0.27 deuterons on average between a peptide's charge states at the same time point, up
+   to half a deuteron for long, highly deuterated peptides). The fully deuterated control
+   of each charge state reads the same difference, so correcting each charge state with its
+   own control cancels most of it (to 0.01 to 0.04 deuterons on average), and the spread of
+   the charge states' corrected values is three to eighteen times smaller (in variance) than
+   with one value for the whole peptide.
+2. The same peptide's accepted fully deuterated controls at its other charge states, in the
+   same sample: their mean retention (`fd_other_charge`). It is the closest stand-in, so
+   `hxex analyse` keeps such a series whatever `stand_in_controls` says, but it carries the
+   small difference between charge states described above. It is checked against the
+   series' own time course, as a measured control is: if it would put a time point below
+   the control, the series is flagged `fd_below_data` and takes the next value below
+   instead. Set `fd_other_charge = false` in `[run.controls]` to skip this step.
 
-   To correct each charge state with its own control instead, set `combine_charges = false`
-   in `[run.controls]`. A charge state without one then takes the mean of the peptide's other
-   charge states (`fd_other_charge`, a stand-in, checked against its time course in the same
-   way), unless `fd_other_charge = false` too.
-2. The same peptide in the run's other samples (`fd_other_sample`): the mean retention of its
+   `combine_charges = true` in `[run.controls]` instead gives every charge state of a
+   peptide the mean retention of its charge states' accepted controls, its own good one
+   too (`fd_charges_combined`; charge states whose retentions differ by more than
+   `sample_tolerance` are still combined, with the warning `fd_charges_disagree`). It keeps
+   the difference between charge states and, through the correction, scales it up, so it
+   is off by default (it was the default before December 2026).
+3. The same peptide in the run's other samples (`fd_other_sample`): the mean retention of its
    accepted fully deuterated controls there, each measurement once (samples that read the
    same control file count as one, `fd_same_measurement`). The samples of one run share the peptide and the
    LC, so this is close: in three datasets it predicted a peptide's measured retention to
    within 0.006 to 0.012 (median), against 0.040 to 0.054 for the run's median. It needs the
    same sequence and modification, so a peptide that carries a sample's mutation has no match.
    Set `fd_other_sample = false` in `[run.controls]` to skip this step.
-3. A retention map of the overlapping peptides (`fd_map`). *hxex* takes the peptides that
+4. A retention map of the overlapping peptides (`fd_map`). *hxex* takes the peptides that
    overlap this one, have an accepted control, and agree with its sequence where they overlap,
    fits a retention to each residue so that every one of those peptides' retention is the mean
    over its amides, and averages the residues of this peptide. It needs the peptides'
@@ -183,7 +190,7 @@ the amide-count rule applies, and the log says so. `control_notes` then says
    peptides; otherwise the next step applies. In the same three datasets it predicted a
    peptide that had no control in any sample to within 0.022 to 0.032 (median). Set
    `fd_retention_map = false` to skip it.
-4. A value for the whole run, chosen by `fd_fallback`:
+5. A value for the whole run, chosen by `fd_fallback`:
    - Without quench conditions (the default, `"median"`): the median retention of the run's
      accepted controls (`fd_median`). When no control is accepted: the D₂O fraction of the
      labelling buffer (`d2o_fraction`), which means no back-exchange correction.
@@ -197,18 +204,19 @@ the amide-count rule applies, and the log says so. `control_notes` then says
      cases out of ten, even with one bad control among them.
    - `fd_fallback = "d2o"`: the D₂O fraction.
 
-Steps 2 to 4 are stand-ins, so the series is marked `control_fallback`. A value from another
-charge state of the same peptide (step 1) is the peptide's own measurement, so it is not a
-stand-in, and the protection-factor fit treats it as measured (see
-[Protection factors](protection-factors.md)).
+Steps 2 to 5 are stand-ins, so the series is marked `control_fallback`. A value from another
+charge state of the same peptide (step 2) is still the peptide's own measurement, so
+`hxex analyse` keeps the series (below) and the protection-factor fit treats it as measured
+(see [Protection factors](protection-factors.md)).
 
 `hxex analyse` leaves the series with a stand-in out of its tables, figures, and comparisons
-(`stand_in_controls = "exclude"` in `[analysis.filters]`, the default): on a large dataset
+(`stand_in_controls = "exclude"` in `[analysis.filters]`, the default), except those that
+took the peptide's other charge states (step 2): on a large dataset
 they were the series whose corrected values most often went above full deuteration. A sample
 with no measured fully deuterated control at all keeps them, since every one of its series
 uses one. Set `stand_in_controls = "include"` to keep them everywhere, or
 `stand_in_controls = "other_sample"` to keep only those that took the same peptide's control in
-another sample of the run (step 2): that stand-in is about as close as the peptide's own charge
+another sample of the run (step 3): that stand-in is about as close as the peptide's own charge
 states, while the map and the run-wide value are not. The run's own tables
 and uptake plots always show every series.
 
