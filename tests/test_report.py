@@ -1939,3 +1939,36 @@ def test_the_uptake_page_labels_a_time_point_serving_as_control_and_a_file_set_a
                                                                        "FD file"]
     # the marked controls serve as before when fulldeut_marked is true
     assert uptake_data(results, 0)["serves"][uptake_data(results, 0)["role"] != ""].all()
+
+
+def test_bins_above_full_deuteration_are_drawn_apart(results):
+    """PLAN 48 step 1 (drawn only): with the series' fully deuterated value lowered, its heavy
+    bins are above full deuteration: drawn again in their own colour, with a legend entry in
+    the run's own marker right after the picked values; nothing changes otherwise."""
+    from hxex.report.above_fd import MAX_FD, fd_limits, marked_bins
+    from hxex.report.spectrum import ABOVE_FD, ABOVE_FD_LABEL, MEASURE_LABELS
+
+    sid = str(results.fit.spectrum_id[3])
+    plain = spectrum_data(sid, results, show=("picked",))["picked"]
+    assert plain["fd_limit"] is not None and not plain["above_fd"].any()
+    assert "above_fd" not in gids(plot_spectrum(sid, results))
+    c = results.controls
+    low = dataclasses.replace(results, controls=dataclasses.replace(c, mfd=c.mfd * 0.3))
+    limit = fd_limits(low)[int(results.measurements.data_id[3])]
+    assert limit.d_limit == pytest.approx(limit.m0 + MAX_FD * (limit.mfd - limit.m0))
+    d = spectrum_data(sid, low, show=("picked",))["picked"]
+    marked = d["above_fd"]
+    assert marked.any() and not marked.all()
+    assert np.all(np.asarray(d["bins"])[marked] > np.asarray(d["bins"])[~marked].min())
+    fig = plot_spectrum(sid, low)
+    ax = fig.axes[0]
+    dots = [a for a in ax.collections if a.get_gid() == "above_fd"]
+    assert len(dots) == 1 and len(dots[0].get_offsets()) == marked.sum()
+    assert matplotlib.colors.to_hex(dots[0].get_facecolors()[0]) == ABOVE_FD
+    _, labels = ax.get_legend_handles_labels()
+    measure = [i for i, t in enumerate(labels) if t in MEASURE_LABELS.values()][0]
+    assert labels[measure + 1] == ABOVE_FD_LABEL
+    # the same rule from its parts: a heavier bin is marked once the limiting envelope is thin
+    shape = np.array([1.0, 0.5, 0.1])
+    got = marked_bins(np.arange(16), 9.0, 4.0, shape / shape.sum())
+    assert not got[:6].any() and got[-1]

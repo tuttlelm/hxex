@@ -289,8 +289,15 @@ no new run, only `hxex report` again. (Given the bundle instead, `hxex report re
     area is turned into a height-equivalent number (see [A peak's height or its
     area](picking-window.md#a-peaks-height-or-its-area)), so a triangle can sit below the top
     of a narrow, bright peak or above a wide, weak one: that is by design, not a mispick. The
-    legend says which: "picked values: areas (height-equivalent)" or "picked values: heights";
-    the panels are laid out a time point per row, its replicates side by side (a single
+    legend says which: "picked values: areas (height-equivalent)" or "picked values: heights".
+    Picked values heavier than the series could hold are drawn in dark red, with their
+    picking window pale red ("above full deuteration" in the legend): beyond 1.1 times the
+    series' fully deuterated value (from its own control or the stand-in the tables use; a
+    fragment ion takes its own fully deuterated spectrum's value, else its parent's retention
+    times its amides), where a single population at that level would put less than 1 % of its
+    tallest peak. Such a peak is another species, whatever its size. They are only drawn:
+    nothing is left out for them, and neither the values nor the number of populations
+    change. The panels are laid out a time point per row, its replicates side by side (a single
     replicate's time course fills rows instead), at most `[figures] page_rows` rows (8) of
     `page_columns` (6) a page: more replicates of a time point go on over the next row, and a
     series with more go on over further pages (more pages in the PDF; numbered files,

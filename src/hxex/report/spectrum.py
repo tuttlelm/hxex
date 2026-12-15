@@ -182,6 +182,11 @@ RAW = "#555555"
 RAW_DARK = "#222222"
 PICKED_PALE = "#c4c4c4"
 PICKED_BAR = "#8a8a8a"
+# picked bins above the series' full deuteration (PLAN 48): the significance maps' dark red
+# (red = more D), its window shading a pale tint of it (owner, 2026-12-14)
+ABOVE_FD = "#7f0010"
+ABOVE_FD_PALE = "#d9b2b7"
+ABOVE_FD_LABEL = "above full deuteration"
 MIN_WINDOW_LW = 1.2  # points: the least line width of a picked window, so it is always visible
 MARKER_SIZE = 16  # area of the circle on top of a picked bin
 STICK = "#444444"
@@ -331,7 +336,10 @@ def spectrum_data(
       ``intensity``, ``window`` (the half width in m/z of the picker's window around each bin,
       :meth:`hxex.picking.PickerConfig.half_width` of the results' picker settings with the
       spectrum's recorded resolving power, or ``mz * resolution_ppm / 1e6`` when that is given
-      here; None when neither is known) and ``resolution_ppm`` (the settings' value);
+      here; None when neither is known), ``resolution_ppm`` (the settings' value),
+      ``above_fd`` (which bins are above the series' full deuteration,
+      :mod:`hxex.report.above_fd`; None without results or a limit) and ``fd_limit`` (the
+      series' :class:`hxex.report.above_fd.Limit`, or None);
     - ``fit``: ``k``, ``total`` (the whole fit), ``components`` (``(K, bins)``, ascending mean;
       ``shown`` lists the ranks, from 1, that were asked for), ``mean`` and ``population`` with
       ``mean_se`` and ``population_se`` (NaN without a bootstrap), ``corrected`` (back-exchange
@@ -373,8 +381,15 @@ def spectrum_data(
                 if picked[0] is not None:
                     window = cfg.half_width(picked[0], _charge_of(spectrum_id, results, binned),
                                             **recorded)
+            marked = None
+            if results is not None:
+                from .above_fd import above_fd
+
+                marked = above_fd(results, spectrum_id, picked[1])
             out["picked"] = {"mz": picked[0], "bins": picked[1], "intensity": picked[2],
-                             "window": window, "resolution_ppm": ppm, "window_label": label}
+                             "window": window, "resolution_ppm": ppm, "window_label": label,
+                             "above_fd": None if marked is None else marked[0],
+                             "fd_limit": None if marked is None else marked[1]}
     if "fit" in show:
         if results is None:
             out["missing"]["fit"] = "no results"
@@ -483,8 +498,12 @@ def plot_spectrum(
     ``xaxis`` is ``'mz'`` (default when raw data is drawn or the picked table is available) or
     ``'n_deut'``. ``residual`` adds a panel of picked minus fit. With ``ax`` the spectrum is
     drawn there, and with ``residual`` its residuals in ``rax``, which must then be given. Every
-    artist has a ``gid``: ``raw``, ``picked``, ``fit``, ``band``, ``component:<rank>``,
-    ``component_band:<rank>`` and ``residual``. ``mz_range`` (on an m/z axis): the range shown,
+    artist has a ``gid``: ``raw``, ``picked``, ``above_fd``, ``fit``, ``band``,
+    ``component:<rank>``, ``component_band:<rank>`` and ``residual``. Picked bins above the
+    series' full deuteration (:mod:`hxex.report.above_fd`; with results whose series has a
+    limit) are drawn again over their own window or stick and marker, in ``ABOVE_FD`` (marker,
+    legend "above full deuteration") and ``ABOVE_FD_PALE`` (window), ``gid`` ``above_fd``:
+    shown only, nothing in the values or K changes. ``mz_range`` (on an m/z axis): the range shown,
     such as its series' (:func:`hxex.report.series.series_mz_range`), so that the spectrum
     keeps the series pages' axis.
     """
@@ -563,6 +582,20 @@ def plot_spectrum(
         marker, size = MEASURE_MARKERS[measure]
         ax.scatter(x, picked["intensity"] * scale, s=size, color=STICK, lw=0, zorder=4,
                    marker=marker, label=MEASURE_LABELS[measure], gid="picked")
+        marked = picked.get("above_fd")
+        if marked is not None and np.any(marked):
+            # drawn over the same bins in a colour of their own (PLAN 48: shown, not acted on);
+            # the shading needs no legend entry of its own (owner, 2026-12-15)
+            mx, my = np.asarray(x)[marked], np.asarray(picked["intensity"])[marked] * scale
+            if has_window and picked_style in ("auto", "window"):
+                ax.bar(mx, my, width=2 * np.broadcast_to(picked["window"], np.shape(x))[marked],
+                       color=ABOVE_FD_PALE, edgecolor=ABOVE_FD_PALE, lw=MIN_WINDOW_LW,
+                       gid="above_fd", zorder=2.1)
+            else:
+                ax.vlines(mx, 0, my, color=ABOVE_FD_PALE if both else ABOVE_FD,
+                          lw=5.0 if both else 2.0, gid="above_fd", zorder=2.1)
+            ax.scatter(mx, my, s=size, color=ABOVE_FD, lw=0, zorder=4.1, marker=marker,
+                       label=ABOVE_FD_LABEL, gid="above_fd")
     if raw is not None:
         rx, ry = _break_gaps(raw["mz"], raw["intensity"])
         ax.plot(rx, ry * scale, color=RAW_DARK if both else RAW,

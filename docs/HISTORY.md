@@ -13216,3 +13216,50 @@ CSVs or mzML if wanted.
       bins above the series' full deuteration drawn apart on the spectra, counted, and perhaps
       left out of the fit, PLAN Next steps 48. Private record:
       `hxex_private/analysis_examples/k3_step` (README, scripts, `sim/`, `real/`).
+
+483. **Picked bins above full deuteration: measured, and drawn on every spectrum (2026-12-15).**
+    PLAN Next steps 48, steps 0 and 1. Scratch measurement on pinned code (dd8b419), seven
+    datasets (the benchmark and the tutorial with `combine_charges` false, the noisy set, the
+    tutorial's raw runs, the Orbitrap digest through the cut, the known-answer set, the private
+    targeted dataset's fragments). Limit per series `m0 + 1.1 (mFD - m0)` from the controls the
+    tables use; fragments `1.1 x retention x amides` (own fully deuterated spectra, else the
+    parent's retention). Marked bins: heavier than the limiting envelope's tallest bin where it
+    predicts under 1 % of it.
+    - False marking (the peptide's own envelope in the first two marked bins, clean K = 1
+      spectra): 5 % or more of the picked intensity in at most 0.7 % of Q-TOF fully deuterated
+      controls and latest labelled time points, about 3 % on the Orbitrap; low noise bins add
+      2-4 % at most. Large "all marked" shares (17 % of clean benchmark fully deuterated
+      controls, 24 % on the Orbitrap) are other species far beyond the reach.
+    - Width A (binomial over the amides at the limit) and width B (the own fully deuterated
+      control's envelope moved to the limit) mark nearly the same bins at 1 %; B spills less
+      at wider edges and catches fewer far components (benchmark/noisy/raw 6/16/2 against
+      8/22/4). Edge 5 %: 11/26 caught at about twice the spill; from 10 % it marks the own
+      envelope.
+    - HISTORY 482's far components (relative to the control table): median +5.0 D above full
+      deuteration (benchmark), +9.2 (noisy), +9.0 (tutorial raw); on the noisy set 18 % lie
+      within 1.5 D of it (482 said 6 %).
+    - Counts on labelled spectra by the marked share within the fit's reach (>= 2/5/10/20 %):
+      benchmark 10.9/4.4/2.5/1.2 %, tutorial 6.4/1.6/0.4/0, noisy 19.1/7.7/2.4/0.6, tutorial
+      raw 10.8/5.1/3.3/1.7, Orbitrap 14.5/8.3/4.4/2.3, known answer 4.5/0.5/0/0, targeted MS1
+      13.9/6.3/0/0.
+    - Stand-ins: swapping a series' own limit for the run median changes little (benchmark 25
+      against 24 of 20,178 spectra at 5 %), but the series that use the run median often have
+      their own K = 1 mean above it (benchmark 47-66 % of their labelled spectra, Orbitrap
+      16-20 %); retention map, other charge, other sample 0-3 %. Fragments: the parent's
+      retention marks 5 % or more where the fragment's own would not in 0 of 5,246 kept
+      labelled spectra.
+    - Built (owner, 2026-12-15: the marked bins help when looking at a spectrum, without acting
+      as a flag or filter): `hxex.report.above_fd` (limits and marks, width A, 1 % edge) and
+      `plot_spectrum`, so every spectrum figure draws the marked bins again in `#7f0010`
+      (marker in the run's own shape, legend "above full deuteration" after the picked values;
+      window a pale tint, no legend entry); `spectrum_data` returns `above_fd` and `fd_limit`.
+      Values, K, tables, and flags unchanged; no hover text (owner: not needed). Built against the study: the same marked bins on
+      every benchmark and targeted spectrum; the known-answer set differs in one peptide
+      because the study recomputed its controls with `combine_charges` false and the figures
+      follow the stored ones.
+    - Everything that would act on the marks (width, edge, a flag and its level, run-median
+      stand-ins, leaving the bins out of the fit or a bounded extra component above the limit
+      fitted over its whole envelope and discarded) is in PLAN 48 step 2, with a case no
+      check names today: a population pinned at the fit's bound `n_max` (1.2 x amides) pulled
+      toward far peaks it cannot reach. Private record: `hxex_private/analysis_examples/above_fd`
+      (README, scripts, `out/pages.pdf`).

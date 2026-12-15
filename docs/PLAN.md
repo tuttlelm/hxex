@@ -2891,44 +2891,81 @@ Planned, not built:
       by measurement: a binomial over the amides at `D_limit`, or the series' own fully
       deuterated control's K = 1 envelope moved up to `D_limit` (wider, as real fully deuterated
       envelopes are, HISTORY 196; needs the series' own control).
-    - **Step 0, measurement (scratch; pinned code; benchmark, tutorial, tutorial raw, noisy set,
-      Orbitrap digest, known-answer set).**
-      - The false-marking yardstick (K-independent): the share of picked intensity in marked
-        bins on fully deuterated controls with one clean population and on the latest labelled
-        time points. These must read close to 0 under the width chosen.
-      - The marking yardstick: whether the 70 spectra of the study fall in marked bins, plus the
-        wider K = 3 group.
-      - Counts of spectra and series by marked share (> 0, ≥ 5, 10, 20 %), by role.
-      - Stand-in levels (median, kint, other sample, map) against the series' own: how often a
-        stand-in would mark bins that its own control would not.
-      - Draft spectrum pages, before and after, side by side for the owner.
-    - **Step 1, shown and counted (flag only; values and K unchanged).**
-      - Every spectrum figure draws marked bins apart: the stick or window shade and its marker,
-        in one colour of their own. Figures: its own figure, series pages, fits at each K, the
-        window's review. Legend "above full deuteration". The window's hover names the limit,
-        e.g. "above full deuteration: limit 9.4 D (fully deuterated control 8.5 D × 1.1)".
-        Colour from drafts: the significance maps' dark red (red = more D) is the first
-        candidate. Not the fit's vermillion and not a population colour.
-      - Fits at each K: a component whose corrected fD is above `max_fD` says so in its legend
-        ("above full deuteration").
-      - Tables: `spectra.csv` gains the marked share of the picked intensity, and `series.csv`
-        the limit in deuterons. A flag goes on spectra whose marked share reaches a level set by
-        step 0, explained in the flags dictionary.
-      - Computed where the controls are known: the run's correction stage (stored with the
-        quality flags) and `hxex analyse` with its own controls, as `above_max_fd` is. The
-        screens are computed at picking, before any control, so it cannot be one of them.
-    - **Step 2, evaluated before anything is decided (changes default results; held until the
-      checks pass).** Leave marked bins out of the fit, the bootstrap, and the population test's
-      null: the owner's filtering direction (a peak that cannot be the peptide is not fitted,
-      rather than fitted and named afterwards).
-      - The stage order: the limit needs the fully deuterated controls fitted first. Either the
-        controls are fitted and corrected before the labelled spectra (two passes), or after the
-        correction stage only the spectra with marked bins are refitted, with fit reuse keeping
-        the rest.
-      - What to measure, K-independent first: replicate scatter and charge-state agreement of
-        the affected series' K = 1 values (the study: unbiased on average today, |q90| 0.5-1.1 D
-        from the unfitted peak); fully deuterated control sets at two.
-      - Then K: spectra and sets where a species of 10 % or more counts as a population today;
+    - **Step 0, measurement: done (2026-12-15, scratch, HISTORY 483).** The own-envelope
+      spill past the 1 % edge (width A) holds 5 % or more of the picked intensity in at most
+      0.7 % of clean Q-TOF spectra (about 3 % on the Orbitrap); widths A and B mark nearly
+      the same bins at 1 %. The study's far components land in marked bins in 8 of 18
+      (benchmark) and 22 of 39 (noisy set) cases at 1 %, 11 and 26 at 5 %; the rest sit above
+      the limit but inside the edge (about three binomial widths plus the natural tail above
+      it). Fragment limits from the parent's retention mark nothing the fragment's own would
+      not. Run-median stand-in limits put the series' own K = 1 mean above the limit in 47-66 %
+      of those series' labelled spectra on the benchmark (16-20 % on the Orbitrap); the other
+      stand-ins in 0-3 %.
+    - **Step 1, drawn: built (2026-12-15, HISTORY 483).** Owner: the marked bins help when
+      looking at a spectrum, without acting as a flag or a filter. `hxex.report.above_fd`
+      (limit per series, width A, 1 % edge) and every spectrum figure (`plot_spectrum`: its own
+      figure, the spectra pages, fits at each K, the window's views) draw the marked bins again
+      over their own window or stick: marker `#7f0010` in the run's own shape (circle for
+      heights, triangle for areas), legend "above full deuteration" right after the picked
+      values, window shading a pale tint with no legend entry. `spectrum_data` returns the
+      marks and the limit. Values, K, the tables and the flags do not change. No hover text
+      naming the limit (owner, 2026-12-15: not needed). Not built: the fits-at-each-K note on
+      a population above `max_fD`.
+    - **Step 2, flags and filtering: evaluated before anything is decided (changes default
+      results; held until the checks pass).** Everything that acts on the marked bins is here.
+      - **The width and the edge**, for whatever acts on them (the drawing uses A at 1 %):
+        A, a binomial over the amides at the limit (every series); B, the series' own fully
+        deuterated control's envelope moved to the limit (own controls only; often wider);
+        C, the fit's own logic: the fit can place a population at any position up to its bound
+        with no width at all (all molecules at one count, `n` up to `n_max` = `n_max_factor`
+        × amides, `p` up to 1, `hxex.model.mixture.capped_p`), so C is a single count at the
+        limit plus the natural tail. C's edge is the nearest, so it marks the most, but it
+        marks the heavy side of long peptides' own envelopes (20 amides at 0.8 retention:
+        limit 17.6 D, envelope sd 1.8 D around 16 D). C is not measured yet.
+      - **A flag** (`spectra.csv` `above_fd_share`, `series.csv` `fd_limit`, flag `above_fd`,
+        names decided): on the share within the fit's reach (marked bins a population can
+        reach: up to `n_max` plus the natural tail; every study case the 1 % edge caught has
+        2 % or more there; 5 % flags 1.6-8.3 % of labelled spectra, 2 % flags 6-19 % and
+        counts noise carpets) or on all marked bins (`screen_beyond_reach` already counts those
+        beyond the reach). Level to choose.
+      - **Run-median stand-ins**: their limit often sits under the series' own envelope
+        (above). Options: no marks from that stand-in, marks with a note, or as is.
+      - **Two ways to keep a species above the limit out of the fit**, compared on the same
+        cases:
+        - (a) Leave the marked bins out of the fit, the bootstrap, and the population test's
+          null (the owner's filtering direction: a peak that cannot be the peptide is not
+          fitted). Removes the species only above the edge: its light side stays in the bins
+          the peptide's populations use.
+        - (b) A bounded extra component above the limit (owner, 2026-12-15: "allowed to fit
+          its full envelope to remove it more correctly"), fitted over its whole envelope and
+          discarded after the fit. Takes the species' intensity out of every bin, the
+          overlapping ones too, so it should win where the envelopes overlap. Guards: its
+          position bounded to the limit or above, so it can never take a real population;
+          it counts in neither K, the shares, nor the population test's steps, and the
+          test's null includes it; the picked range must hold its whole envelope (picking
+          stops a little beyond the reach today); its shape (the peptide's natural pattern
+          and a binomial width) only approximates another species, which matters where it
+          overlaps; added only when the marked share within the fit's reach reaches a level,
+          so that not every spectrum gains a free component.
+        - Removing a component after the fit, without refitting, is not enough: the K, the
+          shares, and the set test were decided with it, and where it overlaps it has
+          pulled the peptide's populations.
+      - **A case for both** (study page 9, benchmark, 5-15 3+ at 20 h, 8 amides): its second
+        population sits at 9.60 D, exactly the fit's bound (`n_max` 9.6), pulled toward tall
+        far peaks it cannot reach, predicting intensity where there is none (13.7 D corrected
+        against a limit of 6.2 D). No check names it today: `screen_beyond_reach` 0.34 warns
+        but keeps it (loose removes from 0.5), `poor_fit` is set by chance, its set is not
+        tested. Neither a population pinned at the fit's bound nor one above the amide count
+        has a flag of its own (`above_amides` tests the K = 1 mean). Both ways should give
+        K = 1 on its main population; cases with overlap tell them apart.
+      - **The stage order**: the limit needs the fully deuterated controls fitted first.
+        Either the controls are fitted and corrected before the labelled spectra (two
+        passes), or after the correction stage only the spectra with marked bins are refitted,
+        with fit reuse keeping the rest.
+      - **What to measure**, K-independent first: replicate scatter and charge-state agreement
+        of the affected series' K = 1 values (the study: unbiased on average today, |q90|
+        0.5-1.1 D from the unfitted peak); fully deuterated control sets at two. Then K:
+        spectra and sets where a species of 10 % or more counts as a population today;
         HISTORY 179 hold-outs that would rejoin the test; known-answer K.
       - HISTORY 179's hold-out stays (a K + 1 population above `max_fD` that is not in marked
         bins). `screen_beyond_reach` and its removal at 0.5 stay; with controls its bins are a
@@ -2942,7 +2979,7 @@ Planned, not built:
         `above_fd`; legend "above full deuteration". Marked sticks and markers in the
         significance maps' dark red `#7f0010` (clear of the fit's vermillion), window shading a
         pale tint of it. Drafts side by side before it is settled.
-      - Stand-in levels mark bins too; the hover names the stand-in.
+      - Stand-in levels mark bins too.
       - Fragment ions carry over: the limit is `max_fD` × the retention (`(mFD - m0) /
         n_amides`) × the fragment's exchangeable amides (HISTORY 65-66), with the fragment's own
         fully deuterated spectrum where one was read, else the parent's retention. Step 0 checks
