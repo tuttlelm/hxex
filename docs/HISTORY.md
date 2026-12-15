@@ -13171,3 +13171,48 @@ CSVs or mzML if wanted.
     - Purpose of the shape, for the record: the profile fit (HISTORY 383, 385) and purity (434,
       436) were built for added signal (other species, strays, window dependence), before the
       Waters attenuation (DRE) work; the dim-peak widening is seen with attenuation off too.
+
+482. **A direct three-against-one step of the population test: evaluated, not built; the far
+    peaks it would add sit above full deuteration (2026-12-14, docs only).** Question (owner):
+    K = 2 fits better than K = 1 but its added population is too small (93/7), and the K = 3
+    fit then shows a more even split (17/22/61). Should the test compare three populations with
+    one directly when step one fails on size alone? Scratch only, pinned code (cab949e).
+    - Simulation (267 cells; 9,120 spectra and 2,280 sets of four replicates per variant, with
+      and without the benchmark's per-bin misfit). The pattern marks a small minor population,
+      not three: step one fails on size alone in 39-53 % of main-plus-small-minor sets, and in
+      0-1 % of true three-population sets (those pass step one outright and are missed, when
+      they are, at three against two). Testing three against one added false threes (sets with
+      a small minor 0 → 5.6 %, 1.9 → 11.4 % with misfit; one-population sets 0.6 → 2.8 % with
+      misfit) and found no real three. Also requiring three against two halved the false threes
+      and still found nothing. A K = 3 fit of one population spreads it evenly: copies of a
+      K = 1 fit refitted at three have a smallest share of at least 0.10 in 35 % of draws.
+    - Not with the population test, but with the criterion alone (`[run.fit] min_population`):
+      K = 2 refused for size and K = 3 chosen in 0.1-1.6 % of spectra. Stopping at the refused K
+      would lose the outer peak K = 3 found in 19-50 % of those with a gap of 3 D or more, so
+      that is not proposed either.
+    - A separate finding of the simulation: a continuous spread of deuteration (wider than one
+      binomial) reads three in 74-100 % of sets: a known limit of a mixture of binomials.
+      Amides exchanging at different rates within one molecule make an envelope narrower than
+      one binomial, not wider.
+    - Real data (benchmark and tutorial after HISTORY 469; the noisy set, the tutorial's raw
+      runs, and the known-answer set before it). Step one significant but too small, with a K = 3
+      fit that passes the fit's size limit: 1.5-5.1 % of labelled spectra. In 83-100 % of them
+      K = 3 keeps K = 2's small population and splits the main envelope. The owner's case (a K = 3
+      component at least 3 D from the others where K = 2 put nothing) is 70 spectra over five
+      datasets, every one decided K = 1: K = 2's small population on one side (5-10 %), K = 3's
+      separate peak on the other (5-9 %, 3-13 D away; in the noisy set nearly always near
+      19-21 D).
+    - Is that peak the peptide? Two checks, both independent of K:
+      - Above full deuteration: these peaks sit on the heavy side and above the series' own fully
+        deuterated control (benchmark: 88 % heavy, of those 73 % at least 1.5 D above it, median
+        +5.5 D; tutorial raw runs: median +8.7 D; noisy set: median +9.4 D, within 1.5 D of it
+        in 6 %), so they are not the peptide.
+      - The undeuterated controls are weak evidence: every control carries some intensity beyond
+        its own envelope (benchmark q90 11 %).
+    - Leaving the peak unfitted (K = 1) against the K = 3 fit with that component removed: the
+      median difference is within ±0.1 D (|q90| 0.5-1.1 D). Keeping it in the average would add
+      +0.2 to +0.7 D. The size rule gets these right only while the species stays below 10 %.
+    - Not built: a three-against-one step. Designed instead (owner: "let's try it out"): picked
+      bins above the series' full deuteration drawn apart on the spectra, counted, and perhaps
+      left out of the fit, PLAN Next steps 48. Private record:
+      `hxex_private/analysis_examples/k3_step` (README, scripts, `sim/`, `real/`).
