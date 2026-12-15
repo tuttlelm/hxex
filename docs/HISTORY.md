@@ -13124,3 +13124,50 @@ CSVs or mzML if wanted.
     - Not built: a note for charge states whose own controls differ by more than
       `sample_tolerance` (would fire on 2 of 286 peptide-samples of the benchmark with two or
       more own controls, none in the tutorial).
+
+481. **Peak asymmetry and hyper-EMG peak shapes: evaluated, not built (2026-12-14, docs
+    only).** Question (owner): is there evidence for asymmetric peaks, and would hyper-EMG
+    peak fitting help? The default pick (`pick = "peak"`) reads apex heights or areas, and
+    the area does not depend on the line shape (HISTORY 185); the shape enters only the
+    profile fit (`pick = "profile_fit"`, HISTORY 385) and the purity check (HISTORY 436), both
+    through the run's measured template (`hxex.picking.profile.PeakShape`, a median profile
+    per height class, a Gaussian only as a fallback).
+    - Evidence (scratch, three Q-TOF datasets; shapes measured from half the peptides'
+      undeuterated controls, tests on the other half and on charge states of one injection).
+      The asymmetry is real on the intact-peptide benchmark (the high-m/z side holds 7-12 %
+      more area, its tail at two widths 3-4 times the low side's), mild on the private noisy
+      unimodal dataset (4-7 %), absent on the B5 tutorial data. Modelling it changes nothing
+      measurable: the template mirrored to be symmetric and the template as measured agree
+      to two or three digits on purity, on undeuterated controls against natural abundance,
+      and on charge-state agreement, on all three datasets. The tails are 1-2 % of the apex
+      beyond two widths and isotope bins sit about 15 widths apart, so a tail neither reaches
+      the next bin nor moves an area by more than a few tenths of a per cent. What matters is
+      the width: weak peaks are wider, and every measured template beats the Gaussian
+      (benchmark: held-out controls with purity below 0.90 21.7 → 12.6 %, weak bins
+      against natural abundance 0.86 → 0.95).
+    - Hyper-EMG (Purushothaman et al. 2017) fitted to the template: (1,1) misfits it (rms 1-3.5
+      % of the apex); (2,2) reproduces it within noise and so gains nothing. With only 20
+      controls a hyper-EMG does not steady the shape; the real risk there is a height class
+      with fewer than 20 peaks falling back to a Gaussian, which a per-class hyper-EMG cannot
+      fix either.
+    - Found on the way: the template's area steps between its height classes (the weakest
+      class's area 6-18 % above the middle one's), so one isotope bin read at 19 % of the
+      tallest in one charge state and 21 % in the other is scaled differently. Blending the
+      rows between the classes wins 56-100 % of charge pairs on the tall bins against the
+      stepped template (medians 1-5 % better). But the classes are the wrong index: at one
+      absolute apex height the shape is the same in all three share classes (areas within a
+      few per cent), while down the run's apex heights the area grows by about 50 % (dimmer
+      peaks wider). The share stands in for the peak's own intensity, so the stepped template
+      (and a blend by share) gives a bright minor isotope the wide shape of dim peaks and a
+      dim spectrum's tallest peak the narrower one. The Gaussian's apparent lead on charge
+      pairs over all bins comes from its smaller weak-bin values (the statistic shrinks with
+      the values under a counting noise curve); on the tall bins alone it is level, and its
+      weak bins read too low against natural abundance.
+    - Not built: hyper-EMG shapes, an asymmetric model, a blend by share. Recorded, not tested
+      (owner, 2026-12-14): the template indexed by the peak's absolute apex height in the run's
+      own units. It reaches results only through profile-fit values (opt-in) and the
+      `low_purity` flag, not the default pick's areas, and any change in `hxex.picking` picks
+      every bundle again once; take it up when the profile fit or the purity flag comes back.
+    - Purpose of the shape, for the record: the profile fit (HISTORY 383, 385) and purity (434,
+      436) were built for added signal (other species, strays, window dependence), before the
+      Waters attenuation (DRE) work; the dim-peak widening is seen with attenuation off too.
