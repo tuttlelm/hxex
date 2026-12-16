@@ -13263,3 +13263,50 @@ CSVs or mzML if wanted.
       check names today: a population pinned at the fit's bound `n_max` (1.2 x amides) pulled
       toward far peaks it cannot reach. Private record: `hxex_private/analysis_examples/above_fd`
       (README, scripts, `out/pages.pdf`).
+484. **Audit of the fitting and the statistics, for publication (2026-12-15).** A read-only
+    audit of what the MS1 peptide route computes, at commit 8fc9f67: six reviewers (the model
+    and its estimation; the choice of the number of populations; the error bars; the
+    comparisons and the residue level; the evidence behind every statistical claim of the
+    guide, and reproducibility; a referee who read only the guide's statistics pages, the
+    design note and the accepted justification), each High item and each confirmed error then
+    reproduced by a fresh reviewer given the claim alone. `docs/AUDIT_FITS_2026-12-15.md`
+    holds the findings by scope and severity with the second checks, the referee's 44
+    questions each answered by a finding or marked open, and the validation suite a methods
+    paper needs; decisions are the owner's and are not yet recorded. Counts: 10 High, 46
+    Medium, 16 Low, 65 items checked correct; 13 of the 17 second checks reproduced, 4 in part
+    with corrections, none refuted. The High items: the fit's steps and restarts are accepted
+    on the weighted sum of squares with renewed variances, so a stored fit is neither the
+    root of the quasi-likelihood equations nor a minimum (equal where the model fits; 3.4 % of
+    the tutorial's one-population means move by more than 0.05 D under weights held); the
+    controls' error is divided by the square root of the replicates, or dropped, in `fD_se`
+    (too small by a median 1.29 on the tutorial data) and is absent from the comparisons; the
+    population test's p-value is below 0.01 for 21 % and 30 % of the tutorial's undeuterated
+    and fully deuterated control spectra, the decided rate of about 1 % resting on the size
+    rules, whose thresholds were chosen on the same datasets' controls; with 20 simulations
+    and a moment-matched gamma tail the test rejects 2.2 to 2.7 % of spectra drawn from its
+    own null at a nominal 1 %, about 5 % of spectra cross 0.01 with another seed, and p-values
+    below 1e-6 are not resolved; the shape misfit changes in steps of brightness (control
+    spectra decided at two 23 % below and 0 % above one band edge of the tutorial); the same
+    spectra fitted in a smaller project change their decision in about 16 % of cases, through
+    the run-level peak width and noise terms; residue and region errors assume independent
+    peptides (|z| > 1.96 for 16 % of residue-times where nothing differs; the final
+    `significant` column about 1 %, through the size threshold and the peptide gate); the
+    tiers' strength is below 0.01 for a third to a half of control residues. Also: a
+    population's reported position `n p` is not the centre of its fitted component at high
+    `p` (about 6 % of the high populations of spectra at two off by more than 0.05 D), and
+    about sixteen numbers in the guide predate the present noise model. The tutorial rates
+    are those of the published pre-summed export, uncorrected for its detector compression:
+    to be repeated on corrected data before they are read as properties of the method.
+    After the reviews the Orbitrap digest was run from its raw files with the same commit
+    (the document's addendum): control sets at two 11.1 % undeuterated and 13.1 % fully
+    deuterated (8.7 and 11.3 % with the share limit alone: the rise over the earlier bundle
+    is HISTORY 469's minimum peak size), the excess in bins the peptide does not reach, as in
+    HISTORY 478; on this dataset and the tutorial data no control set was decided two without
+    one of its spectra decided two alone, so the sum over replicates makes no false control
+    set there; scan halves read the errors through the cut conservative (0.6 to 0.8,
+    positions 0.44). Found on the way (O-1, an error, not fixed): a run that takes the stored
+    picking loses each spectrum's per-scan record, so the second run of reduced profile data
+    fits every spectrum again without the cut while the stage lines say the fits are kept.
+    Nothing in the code, the tests or the guide was changed. Private record: the evidence
+    folder of the audit (reports, scripts, the shared tutorial results, the Orbitrap runs, a
+    draft of the methods text).
