@@ -264,3 +264,38 @@ def test_the_command_line_updates_and_fresh_starts_again(tmp_path, capsys):
     assert "--overwrite is no longer needed" in capsys.readouterr().err
     assert main(["run", str(path), "--refit"]) == 0
     assert "--refit is replaced by --fresh" in capsys.readouterr().err
+
+
+def test_a_second_run_from_the_stored_picking_keeps_the_per_scan_cut(tmp_path, caplog):
+    """The per-scan records are attached at picking and are not stored with the picked
+    spectra: a run that takes the stored picking restores them from the stored raw spectra,
+    so an unchanged project keeps every fit, through the cut (HISTORY 485)."""
+    from hxex.io import open_bundle
+    from hxex.spectra import ScanRecord, _objects
+
+    raw = raw_spectra(n_series=2)
+    records = []
+    for i in range(len(raw)):
+        mz = np.asarray(raw.mz[raw.offsets[i]:raw.offsets[i + 1]], dtype=float)
+        grid = np.array([mz.min(), mz.max()])
+        records.append(ScanRecord(np.full(4, 0.25), grid, np.full((4, 2), 40.0)))
+    raw = dataclasses.replace(raw, scans=_objects(records))
+    out = tmp_path / "results"
+    before = run(raw, _config(), out=out)
+    with open_bundle(out) as b:
+        cuts = b.measurements().scan_cut
+        stored = b.spectra()
+    assert cuts is not None and all(c is not None for c in cuts)
+    stored = dataclasses.replace(stored, source={**(stored.source or {}), "stored_in": str(out)})
+    with caplog.at_level(logging.INFO, logger="hxex.pipeline"):
+        again = run(stored, _config(), out=out, overwrite=True)
+    n = len(before.fit)
+    assert "is used (the same spectra and picking settings)" in caplog.text
+    assert f"{n} of {n} spectra keep their fit" in caplog.text
+    with open_bundle(out) as b:
+        after = b.measurements().scan_cut
+    assert after is not None
+    for x, y in zip(cuts, after, strict=True):
+        np.testing.assert_array_equal(x.weights, y.weights)
+        np.testing.assert_array_equal(x.noise, y.noise)
+    _same_fit(again.fit, before.fit)

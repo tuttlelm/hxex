@@ -2166,6 +2166,14 @@ def _stored_picking(raw: SpectrumSet, config: RunConfig):
             measure, envelopes = b.peak_measure(), b.envelopes()
     except BundleError:
         return None
+    # the per-scan cut's records are attached at picking from the raw spectra's and are not
+    # stored with the picked spectra: without them every spectrum would be fitted again
+    # without the cut (HISTORY 485)
+    from .spectra import _objects
+
+    binned = dataclasses.replace(binned, scan_cut=_objects([
+        None if rec is None else rec.at(binned.mz[a:b])
+        for rec, a, b in zip(raw.scans, binned.offsets[:-1], binned.offsets[1:], strict=True)]))
     if config.envelope.mode != "theory" and envelopes is None:
         return None
     log.info("the picking stored in %s is used (the same spectra and picking settings)",

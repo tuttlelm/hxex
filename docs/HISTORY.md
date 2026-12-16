@@ -13310,3 +13310,28 @@ CSVs or mzML if wanted.
     Nothing in the code, the tests or the guide was changed. Private record: the evidence
     folder of the audit (reports, scripts, the shared tutorial results, the Orbitrap runs, a
     draft of the methods text).
+
+485. **A second run of reduced profile data kept the per-scan cut out of its fits: fixed
+    (2026-12-15).** Found by the audit of item 484 when the Orbitrap digest's population test
+    was repeated with another seed on a copy of its bundle (O-1 of
+    `docs/AUDIT_FITS_2026-12-15.md`). A run that brings a bundle up to date takes the stored
+    picking when nothing about it changed (items 193, 430). Each spectrum's per-scan record
+    (`BinnedSet.scan_cut`; items 308, 462 to 464) is attached at picking from the raw spectra's
+    records and is stored with the fits' measurements, not with the picked spectra, so the
+    measurements built from the stored picking had none: the stage lines said "keeps fits",
+    no spectrum then had "the same input", and every spectrum was fitted again without the
+    cut; the shape misfit and the population test followed those fits. On the digest the
+    median one-population mean moved from 3.286 to 3.263 D, spectra with p < 0.01 fell from
+    20.0 to 14.0 %, and 7.0 % of spectrum decisions changed. In the code for as long as a
+    run could take the stored picking of spectra with scan records: fragment ions since the
+    cut fit of item 308, peptides since item 462; pre-summed data and scan files without a
+    cut were never affected. Fix: `pipeline._stored_picking` attaches the
+    records again from the stored raw spectra (`ScanRecord.at` at the stored bins' m/z, as
+    `pick_spectra` does). Checked: on the digest's bundle the restored records equal the first
+    run's for all 24,803 measurements; `tests/test_reuse.py` runs a project with scan records
+    twice and requires the stored picking used, every fit kept and the records unchanged (it
+    fails without the fix). A bundle of reduced profile data that was brought up to date by a
+    second run holds fits without the cut: its next `hxex run` finds no spectrum with the same input and
+    fits them all again, through the cut. Not changed: the stored tables (the records stay
+    with the measurements).
+

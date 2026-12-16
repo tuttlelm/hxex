@@ -308,7 +308,10 @@ checked: the window's preview, and whether results made this way exist among the
 private records. A fix restores the records when stored picking is taken (or stores them with
 the picking) and needs a test that an unchanged project's second run keeps every fit.
 
-Decision:
+Decision: fix now (owner, 2026-12-15). Fixed (HISTORY 485): a run that takes the stored picking
+attaches each spectrum's record again from the stored raw spectra, as picking does; on the
+Orbitrap digest's bundle the restored records equal the first run's for all 24,803
+measurements, and a test runs a project twice through the cut and requires every fit kept.
 
 **Seed and number of simulations on this dataset** (S2-3, S5-2): the first reruns were updates
 of a copy and are void for that question (O-1). Both were started again as runs from the raw
