@@ -314,8 +314,28 @@ Orbitrap digest's bundle the restored records equal the first run's for all 24,8
 measurements, and a test runs a project twice through the cut and requires every fit kept.
 
 **Seed and number of simulations on this dataset** (S2-3, S5-2): the first reruns were updates
-of a copy and are void for that question (O-1). Both were started again as runs from the raw
-files; their numbers are added here when read.
+of a copy and are void for that question (O-1). Both were run again from the raw files, through
+the cut, and compared with the main run (seed 0, 20 simulations) over all 24,803 spectra.
+
+| Compared with the main run | p crosses 0.01 | Spectrum's decision differs | p < 0.01 (main / rerun) |
+|---|---|---|---|
+| Seed 1, 20 simulations: all | 3.7 % | 2.5 % | 20.0 % / 20.0 % |
+| undeuterated (1,103) | 5.2 % | 0.6 % | 38.3 % / 37.7 % |
+| fully deuterated (2,212) | 3.6 % | 2.4 % | 18.6 % / 18.9 % |
+| labelled (21,488) | 3.7 % | 2.6 % | 19.2 % / 19.2 % |
+| Seed 0, 100 simulations: all | 2.3 % | 1.5 % | 20.0 % / 19.0 % |
+| undeuterated | 3.5 % | 0.5 % | 38.3 % / 37.0 % |
+| fully deuterated | 2.8 % | 1.9 % | 18.6 % / 17.5 % |
+| labelled | 2.2 % | 1.5 % | 19.2 % / 18.2 % |
+
+With 20 simulations, 2.5 % of the spectra's decisions on this dataset depend on the seed, about
+half the share measured on the tutorial data (S5-2); the size rules absorb most crossings among
+the undeuterated controls (5.2 % cross, 0.6 % change). One hundred simulations lower the rate of
+p < 0.01 by one point in every role, the direction S2-3 predicts for a gamma tail fitted to 20
+draws. Small p-values are not resolved by either: where one of two runs reads p below 1e-6, the
+two differ by a median of 5.9 orders of magnitude between seeds and 4.1 between 20 and 100
+simulations, so such values should be reported as below a limit, not as numbers. The sets'
+decisions were not compared between these runs.
 
 ## Status
 
