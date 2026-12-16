@@ -29,8 +29,12 @@ the first publish from GitHub create the project.
 
 ## Notes
 
-- A version such as `0.0.1.dev1` is a pre-release: `pip install hxex` will not select it
-  unless `--pre` is given, so an early placeholder release is not installed by accident.
+- A version such as `0.0.1.dev1` is a pre-release. While *hxex* has no regular release,
+  `pip install hxex` (and uv) install the newest pre-release anyway: both fall back to a
+  pre-release when no regular version matches (checked 2026-12-16: pip and uv both pick
+  `0.0.1.dev1`). Only once a regular release exists does a later pre-release need
+  `pip install --pre hxex` (uv: `--prerelease allow`). So a placeholder release is what anyone
+  installing *hxex* from PyPI gets until the first regular release.
 - Build and check locally before releasing: `uv build` (or `python -m build`), then
   `twine check dist/*`.
 - Before a release, search everything in the built packages (both the sdist and the wheel)
