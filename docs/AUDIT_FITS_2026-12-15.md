@@ -339,8 +339,10 @@ decisions were not compared between these runs.
 
 ## Status
 
-Nothing fixed, nothing decided. The findings are for the owner to step through; the Decisions
-section below and the `Decision:` line under each finding are empty.
+The owner stepped through every finding on 2026-12-15 and 2026-12-16. Each decision is on the
+`Decision:` line under its finding and gathered in "Decisions (owner)" below. One item is fixed
+(O-1, HISTORY 485). Nothing else is built yet: the decisions name what is stated, what is
+evaluated first, and what is fixed.
 
 ## Proposed order (for the owner to amend)
 
@@ -369,7 +371,69 @@ section below and the `Decision:` line under each finding are empty.
 
 ## Decisions (owner)
 
-(empty)
+Recorded 2026-12-15 and 2026-12-16. The line under each finding has the full text; this is the
+work that follows from them, in groups.
+
+**Fixed.** O-1 (HISTORY 485).
+
+**Fixes that change no fitted value.**
+- The centre and width of each component reported from the fitted shape (S1-2).
+- p-values printed no smaller than the simulations resolve (S2-3, S2-14).
+- The covariance term of the set test only where a shared part was measured (S2-9; analysis only).
+- `hxex info`: the expected number of false two-population sets (S2-8), the counting term's
+  relative error (S3-4), "not tested" beside "at two" with denominators (S5-10), and what fitted
+  the bundle (S5-8).
+- The summary: the number of tests and the expected false entries (S4-4); a fixed choice for
+  what the replicates are, with a warning when it is not given (S4-11).
+- Bands labelled by what they cover (S3-11); the bootstrap test (S5-14); the shape library's
+  warnings (S5-16); docstrings (S1-13).
+
+**Fixes with their own evaluation first.**
+- The controls' error in the corrected values and in the comparisons (S3-1 to S3-3).
+- The acceptance rule of the fit, with double precision for the two final losses (S1-1, S5-12).
+- The size threshold with each row's own replicate numbers (S4-3).
+- The blended floor/ceiling binomial, scratch only (S1-2).
+
+**Evaluations before any wording or design.**
+- What can be resolved: true error against bootstrap error, and bias, by peptide length,
+  deuteration level, separation, share, and number of components (S1-5, S3-5, S3-7, S2-4).
+- A test for "the number of populations differs between the samples" (S4-6).
+- Sets with known truth, then the thin-band draw shared per ion as an option (S2-10).
+- What more simulations cost and gain (S2-3).
+
+**Waiting for the tutorial rerun on saturation-corrected data** (needs the owner's go): the
+step of the misfit allowance at band edges (S2-2), the test's power in the brightest bands
+(S5-9), and the tier score (S4-2, also after S2-1).
+
+**Statements (guide and methods text).**
+- The population test: the p-value is evidence against one clean envelope, the size rules
+  decide, and the rate is given as control sets decided two per run (S2-1, S5-1). The
+  components stand for states that cannot be resolved further; no claim about separate states
+  against a continuum (S2-4).
+- What analysing the whole dataset brings against spectra taken alone (S5-3).
+- What the errors are conditional on, and a table of each kind of shape error, its
+  consequences, and how it is recognised (S3-4, S3-6, S3-10, S3-12, S3-14).
+- The comparisons: the differences from Hageman and Weis (S4-3, S5-13), the residue test as a
+  screen with the gate deciding and false positives in clusters (S4-1, S4-12), shared positions
+  as an attribution (S4-7), outliers removed before the test (S4-8), residue values as local
+  averages counted in blocks (S4-9).
+- The remaining "state" items: S1-6, S1-7, S1-8, S1-10, S2-5, S2-11, S2-13, S2-15, S3-8, S5-15.
+- Stale numbers regenerated with the release code or deleted (S2-7, S2-16, S3-13, S4-13, S5-4).
+
+**Validation (Part 3).** The simulations as a scripted suite in the repository (S5-6), holding
+the measurements of S1-3, S1-4, S1-9, S1-11, S1-12, the coverage simulation (S3-9), and the
+comparison simulation with a shared replicate effect and several seeds (S4-10, S5-7). On real
+data: the Orbitrap digest as the dataset that set no threshold, a split by peptide on the
+tutorial, and resampled controls (S2-6, S2-12); the tutorial's raw runs for scan halves, the
+pre-summed errors, and the charge-pair check with the sign of the mean difference (S3-9, S5-5);
+the outlier limit and the robust variance on data not used to choose them (S4-3, S4-8); a
+device parity test on the default path (S5-11).
+
+**No action.** S4-5: not justified as a separate item. No multiplicity correction anywhere
+(S2-8, S4-4): the expected false entries are printed instead. The share from the lever rule and
+the shared positions stay as they are (S3-8). The 2 D rule for the average stays (S3-5). No
+misfit is drawn in the bootstrap (S3-4). A 64-bit key for the random numbers only with the next
+change that makes every bundle refit (S5-15).
 
 ## Notes
 
@@ -448,7 +512,7 @@ THE MODEL AND LOSS AS IMPLEMENTED (question 1)
 - Correction to the simulated-data sub-claim (`a1_sim.py`): spectra drawn from the stored K = 1 fits with the model's own variance, both rules started at the truth. |hxex rule − IRLS| has median 1e-6 D and q90 0.0008 D, but 9.1 % differ by > 0.001 D, 2.5 % by > 0.01 D, and 0.36 % by > 0.05 D (max 0.57), against a sampling sd of 0.042 D. So "< 0.001 D" holds for about 90 % of spectra, not all. One draw and my own design, not a full refit with restarts.
 - Wording caveat: pure IRLS from the stored fit is one continuation; the few multi-D moves are probably jumps to another root, so "3 %" measures distance from a fixed point, not error against truth.
 
-Decision:
+Decision: evaluate first. A scratch evaluation of accepting the fit at the weighted least-squares root (weights renewed to convergence), judged on the checks that do not depend on the number of populations, before anything changes.
 
 ### Medium
 
@@ -486,7 +550,7 @@ Decision:
 - Additions to the claim: the low population is also off by > 0.05 D in 35 of the 707 (5.0 %, max 0.46). Among the 19 spectra selected at three, 11 high populations are off by > 0.05 D (max 0.60).
 - Cap: `capped_p` bounds n·p, not the centroid. Example: n 4.5, cap 4 gives n·p = 4.000 and centroid 4.163. In the bundle, max(n·p − cap) is ≤ 7e-7; 1 K = 2 and 6 K = 3 components sit at the cap.
 
-Decision:
+Decision: fix the reporting; the fits stay. Each component's centre and width are reported from the fitted shape itself, and positions above the cap are counted. Separately, the blended floor/ceiling binomial is evaluated in scratch; nothing adopted until its numbers are in.
 
 #### S1-3
 
@@ -502,7 +566,7 @@ Decision:
 - So the floor is about right for a typical empty bin, but the loss, BIC and T of dim spectra are driven by a few stray bins judged against an unmeasured constant.
 - **action:** state in the methods, with the share of bins and of loss it governs, and validate: the null's noise in floor-bound bins against the controls' empty bins (heavy tails), and sensitivity of the controls' false-two rate to the floor value (0.25 %, 0.5 %, 1 %).
 
-Decision:
+Decision: measure in the validation suite.
 
 #### S1-4
 
@@ -522,7 +586,7 @@ evidence (repro_04, 04b, 04c; 793 tutorial spectra of 40 random series; stored f
   - Among clearly two-population spectra (T > 30, minor ≥ 0.1; n 303) a position moves by more than 0.25 D in 3.0 to 3.3 %.
 - **action:** state: "K ≥ 2 positions and shares are reproducible to 0.05 D and 0.02 in about 93 % of spectra; the rest move by up to about 0.7 D and 0.3 between optimiser seeds at equal loss." Validate that the bootstrap errors of those spectra cover the seed spread. Consider more restarts for K ≥ 2 (20 restarts cut the share of stored-worse-than-best from 7 % to 1.6 %).
 
-Decision:
+Decision: measure in the validation suite.
 
 #### S1-5
 
@@ -547,7 +611,7 @@ evidence (repro_07, 07b; 40 tutorial peptides with 12 to 24 amides × 4 noise dr
 - T is large throughout (median 15 to 43 at 2 D, 109 to 273 at 3 D), so detection is not the issue; the description is.
 - **action:** state: "the average of a two-population spectrum is well determined; the positions and shares separately are not below about 4 D separation (at 3 % proportional noise, 12 to 24 amides)." Correct the guide sentence. Validate whether the K = 2 bootstrap errors reach these sizes at 2 to 4 D.
 
-Decision:
+Decision: no wording change before an evaluation: the true error against the bootstrap error for populations 2 to 4 D apart, single spectra and sets, extended to a table of what can be resolved by peptide length, deuteration level, separation, share, and number of components (two and three). S3-5, S3-7, and the owner's question under S2-4 join it.
 
 #### S1-6
 
@@ -562,7 +626,7 @@ evidence (repro_11b, tutorial K = 1 fits):
 - In the simulation a K = 1 fit of two populations 2 D or more apart has n at the cap in 100 % of cases.
 - **action:** state: "n is a width parameter bounded at 1.2 × the amide count, not a count of exchanging sites; it reaches its bound in about a third of one-population labelled spectra, whose envelopes are wider than a binomial." Do not report n as a site count. Consider n-at-cap as a model-independent width-misfit indicator.
 
-Decision:
+Decision: state, as recommended.
 
 #### S1-7
 
@@ -587,7 +651,7 @@ Decision:
 - The bias is always toward low deuterium.
 - **action:** state the table above (simulation on the built code, citable). The 2 D switch to the K = 2 average (HISTORY 210) removes the bias where it applies. Where a set is not decided two (or the K = 2 description is filtered out) a K = 1 value of a 3 to 4 D mixture carries −0.03 to −0.09 D.
 
-Decision:
+Decision: state, as recommended.
 
 #### S1-8
 
@@ -604,7 +668,7 @@ Decision:
 - The mean r²/v of the controls is far above 1 in the stray and bright bins (S1-3; curve-bound bins above 4e5: 4.6).
 - **action:** state: "without the population test, K by BIC reads two populations in about 11 % of undeuterated and 16 % of fully deuterated controls of the tutorial data; use the test for any claim about K."
 
-Decision:
+Decision: state, as recommended.
 
 #### S1-9
 
@@ -622,7 +686,7 @@ evidence (repro_04b, 04c, 04d, 09):
 - Known-answer set, stored GPU float32 against CPU float64, same seed: |ΔT| > 1 in 11.6 %; K = 1 mean differs by up to 0.68 D (losses there are in the hundreds to thousands).
 - **action:** validate and state: "decisions were reproduced on CPU float64 for x of N spectra". Rerun the tutorial's population test in float64 and report the flips.
 
-Decision:
+Decision: measure in the validation suite.
 
 #### S1-11
 
@@ -636,7 +700,7 @@ Decision:
 - Not run: the tutorial has no cut and the Orbitrap bundles were out of time.
 - **action:** validate: scan-half calibration of K = 1 errors restricted to bins with expected kept share 0.2 to 0.8, on the published Orbitrap digest.
 
-Decision:
+Decision: measure in the validation suite.
 
 #### S1-12
 
@@ -650,7 +714,7 @@ evidence (repro_06, one population, 60 peptides × 4 draws, true noise z·b1·µ
 - Spectrum-to-spectrum sd of the mean: 0.080, 0.032, 0.018 D. Fitted n over true n: median 0.99 to 1.00.
 - **action:** validate further (c = 0 and c = 6 %, dimmer spectra) and cite as the simulation behind "the anchored term does not bias amplitude or position".
 
-Decision:
+Decision: measure in the validation suite.
 
 ### Low
 
@@ -663,7 +727,7 @@ Decision:
 - **evidence:** the bins end 4 after the last bin above the picker's threshold. An undeuterated control of a 15-amide peptide has 12 bins and its 20 h spectrum 32. So the BIC's N, the position cap and the range a second population may occupy differ between spectra of one series. Intensity beyond the last bin is not fitted. The cap bounds n·p, not the centroid (S1-2).
 - **action:** state.
 
-Decision:
+Decision: state, as recommended.
 
 #### S1-13
 
@@ -684,7 +748,7 @@ Decision:
 - `polish.py` module docstring, lines 12-13: "a step is taken only if it lowers the Gaussian negative log-likelihood `0.5 sum (r^2 / v + log v)`".
 - `_loss` (lines 47-49) computes `0.5 * (pred - obs)**2 / var` only; its own docstring and `MixtureBatch.nll` both say "no log-variance term". The module docstring is stale.
 
-Decision:
+Decision: fix the docstrings, as recommended.
 
 ### Checked and found correct; not checked
 
@@ -763,7 +827,7 @@ Paths below are relative to the pinned source tree. "Tutorial" means the publish
   - "Nearly all positive" is by construction: observed >= 0, prediction about 0, and the sd is floored at 0.5 % of the top, so z cannot go below about -1. The excess is still real against the Gaussian's one-sided 0.13 %.
   - The bins at >= 5 % of the top are also over-dispersed (|z| > 3 in 6.5 % undeuterated, 2.9 % fully deuterated), so the tails are not the only source.
 
-Decision:
+Decision: reword, no change of method. The p-value is evidence against one clean envelope; the size rules make the decision; the rate is stated as control sets decided two, per run. The controls' small p-values are largely other signal in the spectrum, not the fit.
 
 #### S2-2
 
@@ -808,7 +872,7 @@ Decision:
 - Rise inside the band below the edge, controls at K >= 2: 1 % (243,000 to 350,000), 2 %, 8 %, 23 % (560,000 to 729,000). Fully deuterated: 3, 6, 16, 48 %.
 - No correction to size. Aside: a library I recomputed from all stored control fits (a slightly different control selection, 540 against 528) gave band-6 smooth variance 0.0028 against the stored 0.0064, so the median/MAD sizes are sensitive to which controls enter.
 
-Decision:
+Decision: wait for the tutorial rerun on saturation-corrected data (needs the owner's go); if the step at a band edge remains there, make the allowance continuous in brightness.
 
 #### S2-3
 
@@ -857,7 +921,7 @@ Decision:
 - (iv) presets.py: `maximum` is `_COMPLETE_RUN` with only `bootstrap.n_boot` = 100; `population_test` stays `{null: simulated, decide_up_to: False}`, so simulations stay 20.
 - Correction: "about 3 %" fits the share of decided K that changes (2.5 to 2.9 % of spectra, 1.3 to 1.9 % of sets). The share whose p crosses 0.01 is about 5 % of spectra and about 4 % of sets.
 
-Decision:
+Decision: print p no smaller than the simulations resolve; measure what more simulations cost in run time and what they gain. Expected outcome: 20 stays, with its limits stated clearly.
 
 ### Medium
 
@@ -895,7 +959,7 @@ Decision:
   - The 6 % holds for generators with a faint (< 5 %), far minor component, the typical K = 2 fit of a one-population spectrum. For K = 2 fits of spectra decided at two, where step two actually decides, it is about 3 %.
   - The stated cause is not supported here: 24 of the 29 rejections are children below 729,000, where no random misfit is drawn (only the fixed mean shape). Above the edge it was 5/98 and 0/84. I did not isolate the mechanism further.
 
-Decision:
+Decision: no change of method. The fitted components stand for underlying states that cannot be resolved further, at every number of populations; no claim is made about separate states against a continuum. Whether the sensitivity at three comes from three components sharing one deuterium range is not measured: it joins the evaluation of S1-5.
 
 #### S2-5
 
@@ -910,7 +974,7 @@ Decision:
 - On data that follow the null model, the set test behaves as the spectra do (3.3 % at nominal 1 %, S2-3).
 - **action:** state. `set_test_K` claims: "the summed evidence of the set's spectra exceeds what independent one-population spectra with the run's noise and shared misfit would give, and the added population is large and separate enough". The set p-value is not a combined probability on real data, because reproducible signal (another species, strays, misfit the library does not hold) adds up across replicates and charge states. Also say that charge states are treated as independent.
 
-Decision:
+Decision: state, as recommended.
 
 #### S2-6
 
@@ -938,7 +1002,7 @@ Decision:
 - The dependability check is also circular in a second way: the null's misfit is measured from the same controls whose sets it then judges.
 - **action:** validate. (1) Report the control-set rate on at least one dataset that played no part in choosing 0.10 / 0.5 D / 10 sd / 1.1, or cross-validate by peptide (thresholds from half the peptides' controls, rate on the other half). (2) In a paper call the rules empirical filters chosen on control sets and give the table above. (3) Report undeuterated and fully deuterated rates separately, with the share of sets not tested, and say the fully deuterated rate is protected by the max_fD hold-out.
 
-Decision:
+Decision: validate: the Orbitrap digest as the dataset that set no threshold, a split by peptide on the tutorial, and the undeuterated and fully deuterated rates given separately with the share not tested.
 
 #### S2-7
 
@@ -965,7 +1029,7 @@ Decision:
 - The criterion is 3K ln(N bins) + 2 x weighted SSE/2, with prediction-dependent variances and no log-variance term: a penalised quasi-deviance, not a likelihood BIC.
 - **action:** state and fix the docs. Chi-square reference and BIC: "no stated false-positive rate; on the tutorial controls 5 % of undeuterated control sets (chi-square) and 11-16 % of control spectra (BIC) read two, far more for bright spectra, because neither allows for the shape misfit". Replace "about 96 %" with the measured 85-89 % or re-measure. Say the screen has no effect with per-bin noise. In `presets.md`, tell users that `quick` over-reads two populations in bright spectra. The presets' test settings themselves are described correctly (CHECKED-CORRECT 9).
 
-Decision:
+Decision: measure again on the built code and correct the guide.
 
 #### S2-8
 
@@ -983,7 +1047,7 @@ Decision:
 - These control rates are in-sample (S2-6) and brightness-dependent (S2-2).
 - **action:** state. Suggested wording: "Decisions are made per spectrum and per set at a fixed level without multiplicity adjustment; with the control-set rate r of a run, about r x (number of sets) of the two-population sets are expected to be false (tutorial: about 4-14 of 177)." Have `hxex info` or `analyse` print that expected count beside the control-set rate.
 
-Decision:
+Decision: no correction. `hxex info` prints the expected number of false two-population sets beside the control-set rate.
 
 #### S2-9
 
@@ -1008,7 +1072,7 @@ Decision:
 - The guide sentence (population-test.md 349-350) is false for any simulated null: the sample covariance of 20 draws is always added.
 - Correction: "a few set decisions change" should read "1 decided K and 12 p < 0.01 crossings among 739 sets" for sets wholly below the edge.
 
-Decision:
+Decision: fix (analysis only): the covariance term only for pairs whose brightness band has a measured shared part.
 
 #### S2-10
 
@@ -1022,7 +1086,7 @@ Decision:
 - The guide calls the missing shared share "the cautious side" (every draw shared), but for a thin band the draw is the opposite.
 - **action:** state ("in a brightness band with fewer than 20 controls the set test treats replicates' misfit as independent, which can read one-population sets as two") and validate on the built code. Consider sharing the thin band's per-bin draw per ion.
 
-Decision:
+Decision: a simulation of sets with known truth first; then, as an option, the thin-band draw shared per ion.
 
 #### S2-11
 
@@ -1037,7 +1101,7 @@ Decision:
 - The 0.5 D close-split rule and the hold-out apply to sets only.
 - **action:** state: "the per-spectrum K is a description of that spectrum's fit, not an inference; the set's K is the reported decision". Report the control-spectrum rates.
 
-Decision:
+Decision: state, as recommended.
 
 ### Low
 
@@ -1054,7 +1118,7 @@ Decision:
 - The known limits in the guide (tilt and width absorbed by the K = 1 fit, HISTORY 476; partly attenuated Waters spectra; other ions) are stated correctly as limits.
 - **action:** state the number of controls per band and that the allowance for bright spectra carries roughly ±30 % uncertainty; validate by the bootstrap above.
 
-Decision:
+Decision: validate: resample the controls and count the decisions that change.
 
 #### S2-13
 
@@ -1065,7 +1129,7 @@ Decision:
 - **evidence:** the null draws symmetric Gaussian values, including negatives, in the 37 % of bins where the fit predicts < 0.5 % of the top. Real picked data are never negative (minimum 0 over 3,874 spectra) and only 10 % of such bins are exactly 0 (`repro_04_bins.py`). This is one side of S2-1's mismatch.
 - **action:** state with S2-1.
 
-Decision:
+Decision: state, as recommended.
 
 #### S2-14
 
@@ -1095,7 +1159,7 @@ Decision:
 - (iv) presets.py: `maximum` is `_COMPLETE_RUN` with only `bootstrap.n_boot` = 100; `population_test` stays `{null: simulated, decide_up_to: False}`, so simulations stay 20.
 - Correction: "about 3 %" fits the share of decided K that changes (2.5 to 2.9 % of spectra, 1.3 to 1.9 % of sets). The share whose p crosses 0.01 is about 5 % of spectra and about 4 % of sets.
 
-Decision:
+Decision: state, with S2-3.
 
 #### S2-15
 
@@ -1106,7 +1170,7 @@ Decision:
 - **evidence:** the null refits keep the real spectrum's `BinNoise` (the c² anchor at the real observed intensities, the floor from the real top) instead of rebuilding it from each simulated spectrum as the fitting routine would. Paired comparison, same draws and starts (`repro_08_weights.py`, 300 spectra x 8 draws, c = 3.4 %): mean T ratio 0.976-0.993, 99th percentiles within 2 %, share above 11.34 equal (14.5 % against 14.3 %).
 - **action:** state in one clause; no fix needed at c of a few per cent.
 
-Decision:
+Decision: state, as recommended.
 
 #### S2-16
 
@@ -1117,7 +1181,7 @@ Decision:
 - **evidence:** the numbers in these texts (power lost by the share limit, "2 to 4 points more", "5-7 % to about 1 %", "97-99 %", "4 of 4 and 14 of 16") come from private datasets, single-seed simulations and partly prototype or earlier-noise-model code (HISTORY 161-162, 169, 212, 457, 469). The tutorial numbers I reproduce on the built code: control sets 1.1 % / 0 %, and 4.4 % to 1.1 % for the 0.5 D rule on undeuterated sets.
 - **action:** validate. For a paper, redo the cited rates with the released code on the tutorial data (the `repro_*` scripts give most of them) and on one public simulation, with seeds.
 
-Decision:
+Decision: measure again on the built code and correct the guide.
 
 ### Checked and found correct; not checked
 
@@ -1186,7 +1250,7 @@ Simulation used throughout ("the S3 simulation", repro_01): binomial mixture x t
 - Control term absent (scatter rule used): 52.6 % of labelled species × times; 43.5 % with the control rows included.
 - Wording corrections: the unit is species × time (charge states pooled), not series × time. Consequence (c) cannot be measured here because the bundle has a K = 1 bootstrap; it is shown by code and the direct call only. The ratio rests on the control se as stored, which A-5 says is itself often low.
 
-Decision:
+Decision: fix, with its own evaluation first: one control term per series, added after the replicates are averaged, and included in comparisons between samples.
 
 ### Medium
 
@@ -1209,7 +1273,7 @@ Decision:
 - Single-replicate fully deuterated controls: 27 of 195 series (flag `fd_unreplicated`, n_fd = 1). 28 have mfd_se NaN; the extra one is an `fd_other_charge` stand-in from a single-replicate donor. Three series have mfd_se = 0 (`fd_map`). One undeuterated control is single-replicate.
 - Correction: "about 28" is 27 (28 with NaN se); "30 %" is 33 % among replicated, or 42 % of all. The table used is the bundle's run-level control table, not the analysis's screened one.
 
-Decision:
+Decision: fix with S3-1: a single control replicate takes its bootstrap error.
 
 #### S3-3
 
@@ -1230,7 +1294,7 @@ Decision:
 - Single-replicate fully deuterated controls: 27 of 195 series (flag `fd_unreplicated`, n_fd = 1). 28 have mfd_se NaN; the extra one is an `fd_other_charge` stand-in from a single-replicate donor. Three series have mfd_se = 0 (`fd_map`). One undeuterated control is single-replicate.
 - Correction: "about 28" is 27 (28 with NaN se); "30 %" is 33 % among replicated, or 42 % of all. The table used is the bundle's run-level control table, not the analysis's screened one.
 
-Decision:
+Decision: fix with S3-1: a stand-in takes the spread of the values it was made from.
 
 #### S3-4
 
@@ -1244,7 +1308,7 @@ Decision:
  3. Tube-to-tube variation (stated in the guide; handled by the max rule, S3-10).
 - **action:** state: "bootstrap errors are repeatability errors of the fitted model: conditional on the number of populations, on the binomial-mixture shape, and on the run's noise curve; they do not contain reproducible shape misfit or the uncertainty of the noise curve". validate: report b1_se/b1 in hxex info and the paper for every pre-summed run; consider drawing the library's misfit in the bootstrap resamples as the null does (an option to evaluate, not a settled-choice change).
 
-Decision:
+Decision: state what the errors are conditional on, and print the counting term's relative error in `hxex info`. No misfit drawn in the bootstrap: the noise model does not cover model error on purpose. A table for the guide and the methods: each kind of shape error (saturation, attenuated readings, the per-scan cut, another species, wide fully deuterated controls, tilt and width), what it does to the number of populations, positions, average, and errors, and how hxex shows it; cells not measured are marked so.
 
 #### S3-5
 
@@ -1255,7 +1319,7 @@ Decision:
 - **evidence:** S3 simulation, K = 1 fit of a two-population envelope (repro_01_report.log, "K1 mean" rows): value minus true average -0.26 / -0.16 / -0.15 D (2 and 7 D, 50:50, tops 2e4 / 2e5 / 1e6), -0.07 / -0.06 / -0.05 D (3 and 7.5 D, 85:15), -0.04 / -0.02 / -0.02 D (3 and 5.5 D, 60:40); its bootstrap se is also too small for its own scatter (se/sd 0.77-1.07, 0.75 / 0.71 / 0.57, 0.89-1.07), because the resamples come from the wrong one-population curve; coverage of the true average by +-1.96 se: 0 %, 62 / 30 / 35 %, 79 / 83 / 83 %. The 2 D rule removes the first case when the set is decided two. It does not cover (a) sets at two closer than 2 D (the 60:40 case: bias about 1 se), (b) envelopes with a second population the decision does not accept (below min_population or the 0.5 D rule), (c) the controls: a fully deuterated control flagged fd_multimodal keeps its K = 1 mean (8 tutorial series carry fd_multimodal). At this commit no control is read from a K > 1 component (no such code; the K = 1 fit is the only route).
 - **action:** state: "the K = 1 value is the envelope's average only for one population or two close ones; for a 15 % second population 4.5 D away it reads 0.05-0.07 D low and its error bar covers the average in 30-60 % of cases". validate: on the built code, the bias of the K = 1 mean against separation and share (a table for the paper); consider the K = 2 average for every set decided two (its error is calibrated, see CHECKED 4).
 
-Decision:
+Decision: one sentence: for sets decided two but closer than 2 D the one-population value reads 0.02 to 0.04 D low. The far-apart rule already covers the reviewer's 4.5 D example and does not change. A second population too small to be accepted, and controls flagged as multimodal, go into the evaluation of S1-5.
 
 #### S3-6
 
@@ -1266,7 +1330,7 @@ Decision:
 - **evidence:** repro_05 (truth 3.5 D 88 % + 6.5 D 12 %, dim spectra, K chosen by the fit's own BIC, 400 realisations each; K = 2 selected in 40 / 50 / 63 % at tops 1.5e3 / 3e3 / 6e3). The centroid (K = 1 mean or K = 2 weighted mean, with its own error) is robust to the choice: se/rmse 1.02 / 0.95 / 0.98, coverage(1.96 se) 0.943 / 0.915 / 0.930. The position of the main population is not: the reported value jumps between 3.84 (K = 1 rows) and 3.44-3.60 (K = 2 rows), sd over realisations 0.46-0.47 D against a mean reported se of 0.30-0.31 (se/rmse 0.59-0.65), coverage 0.60 / 0.55 / 0.58 overall and 0.43 / 0.23 / 0.02 in the rows where K = 1 was chosen. This used BIC selection; with the population test the mixing proportion differs but the conditioning is the same.
 - **action:** state: "all errors are conditional on the number of populations chosen; where the choice is borderline, a population's position and share are uncertain by more than their error bars (in simulation 1.6x), while the average is not affected". validate (optional): report for each set the share of bootstrap resamples whose K + 1 refit would pass the decision.
 
-Decision:
+Decision: one sentence in the guide: a population's position and share assume the number of populations is right; the average does not.
 
 #### S3-7
 
@@ -1277,7 +1341,7 @@ Decision:
 - **evidence:** S3 simulation, populations 2.5 D apart (3.0 and 5.5 D, 60:40): positions biased -0.22 / -0.18 / -0.15 D (low) and -0.12 / -0.12 / -0.09 D (high), share of the low population biased -0.07 / -0.06 / -0.05; se/sd 0.85-0.92 (positions) and 0.84-0.87 (share); coverage(1.96 se) 0.81-0.88 against 0.935 nominal. Far-apart populations are fine (CHECKED 3). In the tutorial bundle 71 % of the labelled spectra selected at K = 2 have their two positions less than 3 D apart (median 2.35 D), with median bootstrap position errors 0.31 / 0.21 D and share error 0.10: the regime of this finding. Mechanism (not separated here): finite-sample bias of the mixture fit at low separation, plus matching each resample to the original by nearest mean, which removes part of the spread when components cross.
 - **action:** state: "for two populations closer than about 3 D the positions and shares are biased by up to 0.2 D and 0.07, and their error bars are about 10-15 % too small". validate: the same table on the built code over separation x share x brightness.
 
-Decision:
+Decision: part of the evaluation of S1-5 (the bias comes from fitting two overlapping envelopes, not from shape error; it will depend on peptide length, deuteration level, and mass).
 
 #### S3-8
 
@@ -1288,7 +1352,7 @@ Decision:
 - **evidence:** the formulas are correct first-order propagation for independent inputs (repro_08: 0.01970 against Monte Carlo 0.01975; shared_lever 0.01916 against 0.01916). The inputs are not independent: they are the K = 1 and K = 2 fits of the same spectra (S3 simulation: corr(low, high) 0.69-0.94, corr(K = 1 mean, positions) 0.05-0.5). Per spectrum, formula se / true sd of the lever share: 0.72 / 0.67 / 0.64 (2.5 D apart), 0.78 / 0.84 / 0.83 (85:15), 0.88 / 1.00 / 0.99 (5 D apart, 50:50); coverage(1.96 se) 0.73-0.77, 0.71-0.81. Where the K = 1 fit is biased (far-apart, K = 1 value not replaced) the lever share is biased +0.03 to +0.05 with coverage 9-18 %. Where the average is the K = 2 weighted mean (average_K 2), the lever share equals the fit's share identically and the formula's three terms are then not independent at all (it comes out 0.75-0.93 of the share's true sd for my cases).
 - **action:** state the independence assumption and its size; fix candidate: take the lever share's error from the bootstrap draws (the share per resample is stored; for average_K 2 sets use population_se directly). The species-level use (replicates' scatter, shared positions) belongs to the comparisons' reviewer.
 
-Decision:
+Decision: state the assumption; no code change. The share, the shared positions, and the comparisons stay as they are (HISTORY 128, 281). If the error is revisited it must pass the checks that decided the shared positions.
 
 #### S3-9
 
@@ -1305,7 +1369,7 @@ Decision:
  - controls m0_se, mfd_se: none (S3-2).
 - **action:** validate: (1) put the known-truth coverage simulation in the test suite with the per-bin noise route (repro_01 is a template); (2) for the paper, a charge-pair-within-injection calibration on a published pre-summed dataset with more multi-charge peptides, and the scan-half calibration rerun on the Orbitrap digest (MSV000094510) with the release code.
 
-Decision:
+Decision: validate on the tutorial's raw runs (scan halves and the pre-summed errors on one public dataset) and add the known-truth coverage simulation to the suite. The charge-pair check reports the mean difference between the higher and the lower charge, with its sign, beside the scatter. Wording corrected: about right for one-population spectra (robust ratio 1.07), not established otherwise; 9 peptides.
 
 #### S3-10
 
@@ -1316,7 +1380,7 @@ Decision:
 - **evidence:** repro_03 (bootstrap se exactly right, tube sd tau added, 40,000 runs): se/sd and coverage of +-1.96 se: n = 3: tau = 0: 1.13, 0.962 (conservative: E[max(sigma^2, s^2)] > sigma^2); tau = sigma: 0.99, 0.906; tau = 2 sigma: 0.92, 0.847; tau = 4 sigma: 0.90, 0.821. n = 2: 0.963, 0.894, 0.803, 0.734. n = 4: 0.961, 0.911, 0.869, 0.856. On the tutorial the median replicate sd is 1.5x the single-spectrum bootstrap se and the scatter decides in 54 % of series x times, i.e. the regime where a +-1.96 se interval covers 80-90 %, not 95 % (the se then has n - 1 = 1-3 degrees of freedom; t(0.975, 2) = 4.30). With one replicate (12 of 739 labelled K = 1 rows in the tutorial) the error is the bootstrap's alone and contains no tube variation.
 - **action:** state: "fD_se is a standard error with between 1 and 3 degrees of freedom where the replicate scatter dominates; +-2 se is then an 80-90 % interval"; any z-test on it should use the stated reference (for the comparisons' reviewer).
 
-Decision:
+Decision: state, as recommended.
 
 #### S3-13
 
@@ -1327,7 +1391,7 @@ Decision:
 - **evidence:** these quantitative claims about errors and averages cite private simulations and datasets made with earlier code (HISTORY 210-211, 281, 344: noise model and weights have changed since, HISTORY 461, 475). The directions agree with my built-code simulation (K = 2 average error calibrated; independent formula 1.06-10.9x too large), but the specific numbers are not reproducible from the repository or from published data.
 - **action:** validate: regenerate each number with the release code on the tutorial data or a scripted simulation shipped with the paper; otherwise state them as indicative.
 
-Decision:
+Decision: regenerate each number with the release code in a scripted simulation, then correct the page.
 
 ### Low
 
@@ -1340,7 +1404,7 @@ Decision:
 - **evidence:** with B = 20 normal draws sd(se)/se = 1/sqrt(38) = 16 % and se/true lies in [0.68, 1.31] (95 %); measured cv(se) 0.16-0.17 at B = 20 and 0.07-0.08 at B = 100 (repro_01). est +- 1.96 se covers 93.5 % at best. The "95 %" percentile interval interpolates between the two lowest and two highest of 20 draws: expected coverage 1 - 2(1.475/21) = 86.0 %; measured 0.87-0.92 (one population), 0.85-0.93 (K = 2 positions and shares); at B = 100 expected 93.1 %, measured 0.947. The same holds for the per-bin curve bands. The guide says the intervals are "rough" at 20 but the columns and bands are labelled 95 %.
 - **action:** state the numbers ("at n_boot = 20 a standard error is known to about +-16 %, and the 95 % percentile intervals and bands cover about 86 %"); consider labelling the bands by the draws used, or reporting +-1.96 se x t-factor instead of percentiles below B = 100.
 
-Decision:
+Decision: state, and label the bands by what they cover; the default of 20 resamples stays.
 
 #### S3-12
 
@@ -1351,7 +1415,7 @@ Decision:
 - **evidence:** (a) weak and bright spectra and charge states get equal weight: unbiased, not efficient (two charge states with se 0.02 and 0.08 give 0.041 by the plain mean against 0.019 by inverse-variance weights); a replicate missing one charge state shifts by that charge's offset, which enters the scatter. (b) a charge-state mean takes the error of the charge states that have one, over their count (documented in statistics.md). (c) the control error is fully correlated across the time points of a series and uncorrelated between series: error bars along an uptake curve move together, which no table records. (d) corrected values are clipped at 0 and the control part of their error is set to 0 there: early time points near 0 are biased up with an error that is the spectrum's alone.
 - **action:** state (a)-(d) in the methods; (a) could be revisited with weights once the errors are calibrated.
 
-Decision:
+Decision: state, as recommended.
 
 #### S3-14
 
@@ -1362,7 +1426,7 @@ Decision:
 - **evidence:** the same suffix means four different things: bootstrap repeatability error (spectra.csv), that plus control error (mean_corrected_se), replicate scatter only (uptake.csv mean_se), and the max rule (species_uptake.csv). The back-exchange page never says what error the correction adds or that stand-ins add none.
 - **action:** state, per table, what each *_se is the standard error of and conditional on what (the per-column list in S3-9 can serve), and add an "Errors of the corrected values" paragraph to back-exchange-correction.md.
 
-Decision:
+Decision: a paragraph per table saying what each error is, and an 'Errors of the corrected values' paragraph on the back-exchange page.
 
 ### Checked and found correct; not checked
 
@@ -1445,7 +1509,7 @@ C-1. VERDICT: PARTLY (the split-half numbers reproduce exactly; the correlation 
   - The region test does not shrink further: its error is the mean of the residue errors, so it only inherits the residue-level assumption. Region z without threshold or gate, on 25-residue windows in the same splits, exceeds 1.96 in 9.5 % (24 of 252; c1_regions.py).
   - The splits have 2 replicates a side (1 where a replicate is missing), fewer than the real comparison's 3 to 4.
 
-Decision:
+Decision: state; the size threshold and the peptide gate carry the rate. False positives arriving in clusters is said here (see S4-5).
 
 #### S4-2
 
@@ -1474,7 +1538,7 @@ C-2. VERDICT: REPRODUCED
 - Code constants confirmed: TIER_STRENGTH 0.01, TIER_AGREEMENT 1/3, Z_CLIP 3.09. "undecided" ranks above "no sign" in TIERS.
 - population-test.md lines 175-176 say "The undeuterated rows should show no tier above *no sign*: where they do, look at those peptides", so the guide's expectation fails for a third of undeuterated rows on the tutorial data.
 
-Decision:
+Decision: describe the strength as a score, not a p-value, and correct the guide; revisit after S2-1 and S2-2.
 
 ### Medium
 
@@ -1495,7 +1559,7 @@ Decision:
 - Point (3) is supported on the tutorial: replicate sd in fD does not depend on amide count (Spearman -0.13; in D +0.56; repro_04.py part 3).
 - **action:** state: "threshold after Hageman and Weis (2019) with a robust (median) replicate variance, the run's typical replicate number, in fractional deuteration; its null rate on the tutorial replicates is 1.8 % (permutation) against 0.9 % for the published form." Consider computing the threshold with each row's own n_a, n_b (one line in compare.py; changes 1 call on the tutorial with robust s). Validate the robust choice on a public dataset.
 
-Decision:
+Decision: state the differences from Hageman and Weis and the measured rate; evaluate the threshold with each row's own replicate numbers before adopting it; validate the robust variance on a public dataset.
 
 #### S4-4
 
@@ -1524,7 +1588,7 @@ Decision:
 - False calls are not independent: see S4-5.
 - **action:** state the number of tests, that no correction is applied, and the measured per-test null rate with the expected number of false entries. A defensible optional correction is BH on the Welch p-values kept together with `delta_crit` (the hybrid rule is Hageman and Weis's own answer to multiplicity, whose point is the size threshold; they report 0.8 % per test, not family-wise control).
 
-Decision:
+Decision: no correction. The summary prints the number of tests and the expected false entries.
 
 #### S4-5
 
@@ -1539,7 +1603,7 @@ Decision:
 - In the real comparison 75-98 % of peptides are positive at every sample-time, with medians +0.03 to +0.09 fD (far above the null offsets); 41 of the 372 calls lie within 1-2 × `delta_crit`, the band a batch offset can reach (repro_08.py).
 - **action:** state: "the test treats peptides and time points as separate tests, while replicates share tube and batch effects (global offsets up to about 0.02 fD between halves of one sample); calls within about 2 × `delta_crit` that have one sign over the whole protein should not be read as localised differences." Validate with a null experiment of 6 or more tubes of one state through the built code (as Hageman and Weis did).
 
-Decision:
+Decision: no action: not justified as a separate item. The offset seen in two-against-two splits is the tube-to-tube variation the replicate test already measures, and the proposed reading rule was an opinion. Only the clustering of false positives is kept, under S4-1.
 
 #### S4-6
 
@@ -1554,7 +1618,7 @@ Decision:
 - Caveat: the null sets hold 2 replicates, the real ones 3-4.
 - **action:** state that only non-borderline rows are findings and give the null rate; draw or report the borderline ones as such at the residue level too (compare_choices has no borderline notion).
 
-Decision:
+Decision: needs a test: a design note and a scratch evaluation first. Candidates: relabelling the replicates between the two samples and deciding each relabelled set again (no refit needed), and the present borderline rule with its rate measured at the real replicate numbers; judged on the tutorial's no-difference splits and a simulation with known truth, for peptides and residues.
 
 #### S4-7
 
@@ -1568,7 +1632,7 @@ Decision:
 - The 194 significant residue population rows are therefore largely restatements of K=1 calls under an assumption of equal states, not independent evidence. The guide says the two "do not confirm each other" but not that equal positions are assumed rather than shown.
 - **action:** state: "where no position difference is detected (detection limit about 0.07 fD), the states are assumed equal and the K=1 difference is expressed as a share difference; this is an attribution, not a separate test." Report shared and own rows separately.
 
-Decision:
+Decision: state as an attribution and report shared and own rows separately; no change of method.
 
 #### S4-8
 
@@ -1585,7 +1649,7 @@ Decision:
 - Other thresholds tuned on datasets whose results are then shown: screen levels (owner's scoring of benchmark pages), `max_fD` 1.1 (FD quantiles of the benchmark and tutorial), min_population (simulation, benchmark and tutorial controls), tier limits (S4-2).
 - **action:** state that replicate outliers (0.5 % of tutorial spectra) are removed before the test and that this raises the null rate by 10-60 % relative; always report `left_out_summary.csv`. Validate the filters on a dataset not used to choose them.
 
-Decision:
+Decision: state; validate the limit on a dataset not used to choose it.
 
 #### S4-9
 
@@ -1600,7 +1664,7 @@ Decision:
 - On the tutorial the 975 significant residue-times lie in 387 blocks.
 - **action:** state: "residue values are weighted averages of the covering peptides; a significant residue means that the local average differs and a covering peptide differs, at the resolution of the peptide overlaps; residue counts are not counts of independent findings." Report blocks, not residues.
 
-Decision:
+Decision: state; count blocks, not residues, in text.
 
 #### S4-10
 
@@ -1614,7 +1678,7 @@ Decision:
 - The only pinned-code, published-data null is this audit's 2 v 2 split (repro_03, repro_07), which reproduces the private split-half record (peptides 0.8-1.2 %, residues 0.2-1.1 % with older code; now 1.0 % and 1.2 %).
 - **action:** validate: rerun the simulation on the built code with a shared per-replicate effect (rho about 0.4, offsets about 0.01 fD) and several seeds; report false positives at peptide, residue and region level and power for small and large differences. Cite the tutorial split null in the paper. What would confirm: those runs.
 
-Decision:
+Decision: rerun the simulation on the built code with a shared replicate effect and several seeds; cite the tutorial split.
 
 #### S4-11
 
@@ -1630,7 +1694,7 @@ Decision:
 - For SpecExport `rep` comes from the file name, so it is the same tube across peptides and charge states (src/hxex/io/specexport.py:46); HISTORY 205 notes other readers may not guarantee that.
 - **action:** state in the methods what the replicates are and that the test's claim follows from it; consider a warning when the summary's replicate kind is not given.
 
-Decision:
+Decision: the summary table's replicate row gets a fixed choice (separately labelled samples, or repeat injections of one sample). `hxex analyse` warns when it is not given: 'The project does not say what the replicates are. If they are repeat injections of one labelled sample, the replicate scatter leaves out the variation between labellings, and a significant difference may come from the labelling and not from the samples.' With injections the sentence goes under the comparison tables.
 
 #### S4-12
 
@@ -1644,7 +1708,7 @@ Decision:
 - So the population z statistic is not calibrated; the gate carries the result.
 - **action:** state as for S4-1 (the z test is a screen; the peptide gate decides); validate on the built-code simulation.
 
-Decision:
+Decision: state, as S4-1.
 
 ### Low
 
@@ -1669,7 +1733,7 @@ C-4. VERDICT: REPRODUCED (one nuance)
 - noise-model.md lines 42-48: "about 20 % and 70 %" is HISTORY 213's 724 to 864 (+19 %) and 589 to 984 (+67 %), and "about 1 % ... with either model" is its split-half figure. That per-bin model was HISTORY 191's with `model_error` 9 %, which HISTORY 461 removed.
 - Nuance: the "about 1 %" false rate still holds numerically under the pinned code (my C-1 split-half: peptides 1.0 %, residue-times 1.2 %). The 20 % / 70 % gains are not re-measured for the pinned model.
 
-Decision:
+Decision: refresh the numbers from a pinned run and add the 'robust' wording.
 
 ### Checked and found correct; not checked
 
@@ -1752,7 +1816,7 @@ Everything I ran is in `(evidence folder)/S5/` (README.md there lists scripts an
   - "Nearly all positive" is by construction: observed >= 0, prediction about 0, and the sd is floored at 0.5 % of the top, so z cannot go below about -1. The excess is still real against the Gaussian's one-sided 0.13 %.
   - The bins at >= 5 % of the top are also over-dispersed (|z| > 3 in 6.5 % undeuterated, 2.9 % fully deuterated), so the tails are not the only source.
 
-Decision:
+Decision: as S2-1.
 
 #### S5-2
 
@@ -1792,7 +1856,7 @@ Decision:
 - (iv) presets.py: `maximum` is `_COMPLETE_RUN` with only `bootstrap.n_boot` = 100; `population_test` stays `{null: simulated, decide_up_to: False}`, so simulations stay 20.
 - Correction: "about 3 %" fits the share of decided K that changes (2.5 to 2.9 % of spectra, 1.3 to 1.9 % of sets). The share whose p crosses 0.01 is about 5 % of spectra and about 4 % of sets.
 
-Decision:
+Decision: as S2-3.
 
 #### S5-3
 
@@ -1840,7 +1904,7 @@ C-3. VERDICT: PARTLY (the size reproduces; the cause list is incomplete, the gui
 - Fallback (run c3_small, WT 50-89, 21 series, 462 spectra): reproduced. The manifest's `noise_curve` is null, and K (self) differs for 105 of 462 (22.7 %), `set_K` for 117 (25.3 %).
 - "Silently, only an INFO line" is refuted: besides the INFO at pipeline.py:550, `fit_models` logs a WARNING (fit/models.py:297, "too few undeuterated controls ... one sd per spectrum is used instead"), which is in my run.log. `hxex info` states it (cli.py:1999) and the guide page documents it.
 
-Decision:
+Decision: state plainly, in the noise model's discussion, what analysing the whole dataset brings against spectra taken alone; correct the guide page that contradicts itself.
 
 ### Medium
 
@@ -1869,7 +1933,7 @@ C-4. VERDICT: REPRODUCED (one nuance)
 - noise-model.md lines 42-48: "about 20 % and 70 %" is HISTORY 213's 724 to 864 (+19 %) and 589 to 984 (+67 %), and "about 1 % ... with either model" is its split-half figure. That per-bin model was HISTORY 191's with `model_error` 9 %, which HISTORY 461 removed.
 - Nuance: the "about 1 %" false rate still holds numerically under the pinned code (my C-1 split-half: peptides 1.0 %, residue-times 1.2 %). The 20 % / 70 % gains are not re-measured for the pinned model.
 
-Decision:
+Decision: regenerate with the release code or delete, as S3-13 and S4-13.
 
 #### S5-5
 
@@ -1890,7 +1954,7 @@ Decision:
   - Rerun the half calibration on the built code for the Orbitrap digest (published) as the citable check.
   - State: "the scan halves check the counting and floor terms; the proportional term's contribution rests on its measured size."
 
-Decision:
+Decision: state the measured ranges per dataset; the tutorial's raw runs give the citable Q-TOF check.
 
 #### S5-6
 
@@ -1905,7 +1969,7 @@ Decision:
   - The comparisons have no null test at all.
 - **action:** validate. Add the V1-V3 simulations as a slow, scripted suite beside the tests (not in CI), with seeds and outputs committed. This is what makes a claim CITABLE-SIM.
 
-Decision:
+Decision: the validation simulations go into the repository as a slow scripted suite outside CI, with seeds and outputs committed.
 
 #### S5-7
 
@@ -1926,7 +1990,7 @@ Decision:
     - Welch p < 0.05 alone: 48 of 2,230 (2.15 %). At two against two the t-test is far below its nominal 5 %, so this null says little about the three-or-four-replicate comparisons users run.
 - **action:** validate with V3 (≥ 20 seeds, current noise, three and four replicates); state the residue and region false rates with intervals.
 
-Decision:
+Decision: as S4-10.
 
 #### S5-8
 
@@ -1941,7 +2005,7 @@ Decision:
   - Recorded and sufficient: commit, engine and stage fingerprints, package versions, all settings with seeds, sha256 of every bundle file, input checksums, chunk plan, peak measure with shape, noise curve with shape library and dependability record.
 - **action:** fix. Record resolved device and dtype, GPU name, torch thread count, platform and brainpy version in `versions` / `fitted_with`, and show them in `hxex info`. State in the paper which device and dtype made the results.
 
-Decision:
+Decision: fix: record the device used, the GPU model, the number precision, the thread count, the operating system, and the isotope-pattern library's version; show them in `hxex info`.
 
 #### S5-9
 
@@ -1956,7 +2020,7 @@ Decision:
   - The five bands below 729,000 have all variances 0 and per-bin 0, so the null there is counting noise plus a fixed mean shape.
 - **action:** state: "Where the run's controls show a large reproducible misfit, the test has little or no power; report the power by brightness band." Validate with V2b.
 
-Decision:
+Decision: waits for the saturation-corrected rerun, as S2-2; becomes a row of the shape-error table of S3-4.
 
 #### S5-10
 
@@ -1967,7 +2031,7 @@ Decision:
 - **evidence:** on the tutorial (`controls_p_tutorial.txt`), 51 of 185 fully deuterated control sets (28 %) and 109 of 739 labelled sets (15 %) are "not tested" (`set_test_K` 0). The fully deuterated control rate "0 %" is 0 of 134. The held-out sets are those whose K = 2 fit puts a population above fD 1.1, the ones most likely to read two. In subset A, 11 of 29 fully deuterated sets are held out.
 - **action:** state the denominators wherever a control rate is given; report "not tested" beside "at two" in the dependability line and in the paper's table.
 
-Decision:
+Decision: fix: 'not tested' printed beside 'at two' in the noise checks line; denominators wherever a control rate is given.
 
 #### S5-11
 
@@ -1987,7 +2051,7 @@ Decision:
     - c differs in the 4th digit; the shape library is not identical.
 - **action:** validate. Add a parity test on the default path with stated bounds, for example K = 1 mean within 0.05 D for ≥ 99 % and decisions equal for ≥ 99 %. State in the paper that decisions with p within about 10 % of 0.01 can differ between devices.
 
-Decision:
+Decision: add a parity test on the default path; state that decisions at the edge of 0.01 can differ between devices.
 
 ### Low
 
@@ -2002,7 +2066,7 @@ Decision:
   - float32 against float64 (`float32_vs_64.txt`): |d nll1| median 0.009, q99 3.5, max 5.1 (relative up to 0.0025). |dT| q99 7.0, max 10.2, against a tolerance of at most 0.86. For spectra with T < 30: median 0.0017, max 4.9. No decision flipped in this subset.
 - **action:** state the measured sizes; consider a tolerance of about 2.5e-3 relative in `statistic_of`, or evaluating the two final losses in float64.
 
-Decision:
+Decision: state the sizes now; evaluate double precision for the two final losses in scratch with the evaluation of S1-1.
 
 #### S5-13
 
@@ -2015,7 +2079,7 @@ Decision:
   - hxex uses the median of chi-square-scaled replicate variances, which gave a limit five times smaller on the benchmark (0.027 against 0.136 fD, ANALYSIS.md:197), α = 0.05, charge states averaged within replicates, and no multiplicity correction. The paper's error rates do not transfer.
 - **action:** state as "the hybrid criterion of Hageman and Weis with a robust (median) estimate of the pooled replicate variance"; give hxex's own null rate (S5-7 and V3).
 
-Decision:
+Decision: as S4-3.
 
 #### S5-14
 
@@ -2034,7 +2098,7 @@ C-5. VERDICT: REPRODUCED
 - c5_c6.py runs the missing comparison in the test's own setup: the subset's `mean_se` equals the full run's rows exactly (largest difference 0.0), with either k_max. The property holds there; the test just does not assert it.
 - That setup has one sd per spectrum and synthetic ids, so it says nothing about a real run's run-level noise (C-3).
 
-Decision:
+Decision: fix the test.
 
 #### S5-15
 
@@ -2057,7 +2121,7 @@ C-6. VERDICT: REPRODUCED
 - Addition: the k-means start's seed is `(seed + key) % 2**31` (optimise.py:275), so for that stream the chance doubles (14.6 % at 26,000).
 - Consequence, by reading: two colliding spectra share start jitter, bootstrap, and null streams (bootstrap.py:474, population_test.py:649). That makes two spectra's random draws identical; it is a correlation, not a wrong fit.
 
-Decision:
+Decision: correct the guide's sentence now (the file's name is part of a spectrum's identity). A 64-bit key only together with the next change that makes every bundle refit.
 
 #### S5-16
 
@@ -2076,7 +2140,7 @@ Decision:
 - run.log shows the same two warnings at shape_library.py 222 and 223.
 - No correction. An `np.errstate` or mask-first indexing would only silence the warnings.
 
-Decision:
+Decision: fix: mask before dividing.
 
 ### Checked and found correct; not checked
 

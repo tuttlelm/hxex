@@ -13335,3 +13335,25 @@ CSVs or mzML if wanted.
     fits them all again, through the cut. Not changed: the stored tables (the records stay
     with the measurements).
 
+
+486. **The audit of the fits: the owner's decisions (2026-12-16).** The owner stepped through
+    every finding of `docs/AUDIT_FITS_2026-12-15.md` (item 484); each decision is on the line
+    under its finding and gathered in the document's "Decisions (owner)" section. Nothing is
+    built by this item. In short: the population test is reworded, not changed (its p-value is
+    evidence against one clean envelope, the size rules decide, and the fitted components
+    stand for states that cannot be resolved further); no multiplicity correction, the
+    expected false entries are printed instead; the controls' error in the corrected values
+    and the comparisons is to be fixed after its own evaluation (S3-1 to S3-3); the fit's
+    acceptance rule (S1-1) and the size threshold with each row's own replicate numbers
+    (S4-3) are evaluated before anything changes; each component's centre and width are to be
+    reported from the fitted shape (S1-2); "the number of populations differs between the
+    samples" needs a test, designed and evaluated first (S4-6); what two or three populations
+    can resolve, by peptide length, deuteration level, separation, and share, is measured
+    before any wording on close populations (S1-5, S3-5, S3-7); the items resting on the
+    tutorial's uncorrected bright spectra wait for a rerun on saturation-corrected data
+    (S2-2, S5-9, S4-2); no misfit is drawn in the bootstrap, and a table of each kind of
+    shape error, its consequences, and how it is recognised is to be written (S3-4); the
+    summary table says what the replicates are, with a warning when it does not (S4-11).
+    Left as they are: the share from the lever rule and the shared positions (S3-8), the 2 D
+    rule for the average (S3-5), 20 simulations and 20 resamples with their limits stated.
+    S4-5 was judged not justified as a separate item.
